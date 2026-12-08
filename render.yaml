@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: trustvault
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: STORAGE_BACKEND
+        value: r2
+      - key: R2_REGION
+        value: auto
+      - key: APP_BASE_URL
+        sync: false
+      - key: TRUSTED_PROXY_IPS
+        sync: false
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: AUDIT_HMAC_KEY
+        sync: false
+      - key: AUDIT_PII_KEY
+        sync: false
+      - key: AUDIT_CHECKPOINT_KEY
+        sync: false
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: SMTP_USE_SSL
+        value: "false"

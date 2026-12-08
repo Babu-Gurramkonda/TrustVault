@@ -1,0 +1,39 @@
+# Environments & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+!.env.migration.example
+*.pem
+*.key
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Local private file storage & audit checkpoints
+data/
+storage/
+*.jsonl
+
+# OS / IDE / Logs
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+!.env.example
+!.env.migration.example
+!.env.test.example
