@@ -42,7 +42,9 @@ export function UploadDocumentPage() {
 
       <div className="card" style={{ maxWidth: "640px" }}>
         <div className="alert alert-info">
-          <Lock size={16} /> Allowed formats: PDF, PNG, JPEG (max 25 MB). Private by default.
+          <div className="alert-body">
+            <Lock size={16} /> Allowed formats: PDF, PNG, JPEG (max 25 MB). Private by default.
+          </div>
         </div>
 
         {error && <div className="alert alert-error" role="alert">{error}</div>}

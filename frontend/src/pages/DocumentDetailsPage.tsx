@@ -255,6 +255,7 @@ export function DocumentDetailsPage() {
                         padding: "0.55rem 0.7rem",
                         borderRadius: "8px",
                         border: "1px solid var(--border)",
+                        background: "var(--bg)",
                       }}
                     >
                       <div>

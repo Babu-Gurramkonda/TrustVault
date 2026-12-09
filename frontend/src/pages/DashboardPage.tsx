@@ -9,8 +9,6 @@ export function DashboardPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
 
-
-
   const [owned, setOwned] = useState<DocumentSummary[]>([]);
   const [sharedWithMe, setSharedWithMe] = useState<DocumentSummary[]>([]);
   const [sharedByMe, setSharedByMe] = useState<DocumentSummary[]>([]);
@@ -66,20 +64,41 @@ export function DashboardPage() {
       ) : (
         <>
           <div className="grid-3" style={{ marginBottom: "1.5rem" }}>
-            <div className="card">
-              <div className="stat-label"><FileText size={14} /> Owned Documents</div>
+            <div className="stat-card">
+              <div className="stat-card-top">
+                <span className="stat-label">Owned Documents</span>
+                <span className="stat-icon cyan">
+                  <FileText size={16} />
+                </span>
+              </div>
               <div className="stat-value">{owned.length}</div>
-              <Link to="/documents" style={{ fontSize: "0.84rem" }}>Manage my documents →</Link>
+              <div className="stat-foot">
+                <Link to="/documents">Manage my documents →</Link>
+              </div>
             </div>
-            <div className="card">
-              <div className="stat-label"><Users size={14} /> Shared With Me</div>
+            <div className="stat-card">
+              <div className="stat-card-top">
+                <span className="stat-label">Shared With Me</span>
+                <span className="stat-icon blue">
+                  <Users size={16} />
+                </span>
+              </div>
               <div className="stat-value">{sharedWithMe.length}</div>
-              <Link to="/shared-with-me" style={{ fontSize: "0.84rem" }}>View received documents →</Link>
+              <div className="stat-foot">
+                <Link to="/shared-with-me">View received documents →</Link>
+              </div>
             </div>
-            <div className="card">
-              <div className="stat-label"><Share2 size={14} /> Actively Shared By Me</div>
+            <div className="stat-card">
+              <div className="stat-card-top">
+                <span className="stat-label">Actively Shared By Me</span>
+                <span className="stat-icon green">
+                  <Share2 size={16} />
+                </span>
+              </div>
               <div className="stat-value">{sharedByMe.length}</div>
-              <Link to="/shared-by-me" style={{ fontSize: "0.84rem" }}>Manage access &amp; revoke →</Link>
+              <div className="stat-foot">
+                <Link to="/shared-by-me">Manage access &amp; revoke →</Link>
+              </div>
             </div>
           </div>
 

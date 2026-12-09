@@ -159,7 +159,7 @@ export function ShareDocumentPage() {
           <div className="card">
             <h2 style={{ margin: "0 0 1rem", fontSize: "1.05rem" }}>Share History &amp; Active Grants</h2>
             {shares.length === 0 ? (
-              <p style={{ margin: 0, color: "var(--text-muted)" }}>
+              <p style={{ margin: 0, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "0.4rem" }}>
                 <Lock size={14} /> No shares created for this document yet.
               </p>
             ) : (

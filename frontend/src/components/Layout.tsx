@@ -34,12 +34,17 @@ export function Layout() {
 
   return (
     <div className="app-shell">
+      <div
+        className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`}
+        onClick={closeMobile}
+        aria-hidden="true"
+      />
       <aside className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Main navigation">
         <div className="brand">
           <span className="brand-badge">
             <ShieldCheck size={20} />
           </span>
-          <span>TrustVault</span>
+          <span className="brand-title">TrustVault</span>
           {sidebarOpen && (
             <button
               type="button"
@@ -87,15 +92,23 @@ export function Layout() {
         </NavLink>
 
         <div className="sidebar-footer">
-          <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginBottom: "0.6rem" }}>
-            Signed in as <strong style={{ color: "var(--text)" }}>{user?.full_name || user?.email}</strong>
-            <div>
-              <span className="badge badge-slate" style={{ marginTop: "0.25rem" }}>
-                role: {user?.role}
-              </span>
+          <div className="sidebar-user-box">
+            <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+              Signed in as{" "}
+              <strong style={{ color: "var(--text)", display: "block", marginTop: "0.1rem" }}>
+                {user?.full_name || user?.email}
+              </strong>
+            </div>
+            <div style={{ marginTop: "0.35rem" }}>
+              <span className="badge badge-slate">role: {user?.role}</span>
             </div>
           </div>
-          <button type="button" className="btn btn-secondary" style={{ width: "100%" }} onClick={handleLogout}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: "100%" }}
+            onClick={handleLogout}
+          >
             <LogOut size={16} /> Sign Out
           </button>
         </div>
@@ -103,7 +116,7 @@ export function Layout() {
 
       <div className="main-area">
         <header className="topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+          <div className="topbar-left">
             <button
               type="button"
               className="btn btn-secondary btn-sm mobile-menu-btn"

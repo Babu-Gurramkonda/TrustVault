@@ -32,6 +32,7 @@ export function AuditLogsPage() {
   }, [actionFilter, outcomeFilter]);
 
   const runVerify = useCallback(async () => {
+    if (!isAdmin) return;
     setVerifying(true);
     setError("");
     try {
@@ -41,7 +42,7 @@ export function AuditLogsPage() {
     } finally {
       setVerifying(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadLogs();
@@ -75,12 +76,14 @@ export function AuditLogsPage() {
 
       {isAdmin && verification && (
         <div className={`alert ${verification.valid ? "alert-success" : "alert-error"}`}>
-          {verification.valid ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
-          <div>
-            <strong>{verification.valid ? "Hash Chain Verified" : "Integrity Violation Detected"}</strong> —{" "}
-            {verification.valid
-              ? `${verification.total_entries} entries verified without gaps or tampering (head #${verification.last_seq ?? 0}).`
-              : `${verification.reason} (broken at seq #${verification.broken_at_seq})`}
+          <div className="alert-body">
+            {verification.valid ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
+            <div>
+              <strong>{verification.valid ? "Hash Chain Verified" : "Integrity Violation Detected"}</strong> —{" "}
+              {verification.valid
+                ? `${verification.total_entries} entries verified without gaps or tampering (head #${verification.last_seq ?? 0}).`
+                : `${verification.reason} (broken at seq #${verification.broken_at_seq})`}
+            </div>
           </div>
         </div>
       )}
