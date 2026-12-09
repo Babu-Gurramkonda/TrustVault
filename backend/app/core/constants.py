@@ -23,4 +23,26 @@ ROLE_USER = "user"
 ROLE_ADMIN = "admin"
 PERMISSION_VIEW = "VIEW"
 PERMISSION_DOWNLOAD = "DOWNLOAD"
-ALLOWED_UPLOAD_CONTENT_TYPES = ("application/pdf", "image/png", "image/jpeg")
+
+EXTENSION_CONTENT_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".rtf": "application/rtf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv": "text/csv",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+ALLOWED_UPLOAD_CONTENT_TYPES: tuple[str, ...] = tuple(dict.fromkeys(EXTENSION_CONTENT_TYPES.values()))

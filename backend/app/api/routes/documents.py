@@ -232,7 +232,7 @@ async def upload_document(
     clean_desc = description.strip()[:2000] if description and description.strip() else None
 
     try:
-        content_type = detect_content_type(raw_bytes)
+        content_type = detect_content_type(raw_bytes, safe_name)
         pages = await render_document_previews_isolated(
             raw_bytes,
             content_type,

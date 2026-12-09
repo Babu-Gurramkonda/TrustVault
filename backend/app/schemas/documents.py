@@ -66,6 +66,7 @@ class AuditLogEntryOut(BaseModel):
     request_id: uuid.UUID | None
     actor_user_id: uuid.UUID | None
     actor_email: str | None = None
+    actor_name: str | None = None
     actor_role: str | None
     action: str
     resource_type: str | None

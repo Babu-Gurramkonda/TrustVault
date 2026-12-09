@@ -5,7 +5,10 @@ from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Intege
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.constants import ALLOWED_UPLOAD_CONTENT_TYPES
 from app.models.base import Base
+
+_ALLOWED_CONTENT_TYPES_SQL = ", ".join(f"'{ct}'" for ct in ALLOWED_UPLOAD_CONTENT_TYPES)
 
 
 class Document(Base):
@@ -42,7 +45,7 @@ class Document(Base):
         CheckConstraint("size_bytes > 0", name="size_positive"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_is_hex"),
         CheckConstraint(
-            "content_type IN ('application/pdf', 'image/png', 'image/jpeg')",
+            f"content_type IN ({_ALLOWED_CONTENT_TYPES_SQL})",
             name="content_type_allowed",
         ),
         CheckConstraint(

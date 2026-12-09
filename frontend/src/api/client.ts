@@ -33,6 +33,21 @@ function getCsrfToken(): string {
   return getCookie("tv_csrf") || memoryCsrfToken;
 }
 
+function extractApiErrorMessage(rawText: string, status: number): string {
+  let message = `Request failed (${status})`;
+  try {
+    const payload = JSON.parse(rawText);
+    if (typeof payload?.detail === "string") {
+      message = payload.detail;
+    } else if (Array.isArray(payload?.detail) && payload.detail[0]?.msg) {
+      message = payload.detail[0].msg;
+    }
+  } catch {
+    // keep fallback message
+  }
+  return message;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || "GET").toUpperCase();
   const headers = new Headers(init.headers);
@@ -54,24 +69,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
 
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const payload = await res.json();
-      if (typeof payload?.detail === "string") {
-        message = payload.detail;
-      } else if (Array.isArray(payload?.detail) && payload.detail[0]?.msg) {
-        message = payload.detail[0].msg;
-      }
-    } catch {
-      // keep fallback message
-    }
-    throw new ApiError(res.status, message);
+    const rawText = await res.text();
+    throw new ApiError(res.status, extractApiErrorMessage(rawText, res.status));
   }
 
   if (res.status === 204) {
     return undefined as T;
   }
   return (await res.json()) as T;
+}
+
+export interface AuditLogQueryParams {
+  action?: string;
+  outcome?: string;
+  document_id?: string;
+  filename?: string;
+  user?: string;
+  start_date?: string;
+  end_date?: string;
+  limit?: number;
+  offset?: number;
+}
+
+function buildAuditQueryString(params?: AuditLogQueryParams): string {
+  const qs = new URLSearchParams();
+  if (params?.action) qs.set("action", params.action);
+  if (params?.outcome) qs.set("outcome", params.outcome);
+  if (params?.document_id) qs.set("document_id", params.document_id);
+  if (params?.filename) qs.set("filename", params.filename);
+  if (params?.user) qs.set("user", params.user);
+  if (params?.start_date) qs.set("start_date", params.start_date);
+  if (params?.end_date) qs.set("end_date", params.end_date);
+  if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+  if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+  const raw = qs.toString();
+  return raw ? `?${raw}` : "";
 }
 
 export const api = {
@@ -141,6 +173,56 @@ export const api = {
       body: form,
     });
   },
+  uploadDocumentWithProgress: (
+    file: File,
+    options?: {
+      title?: string;
+      description?: string;
+      onProgress?: (percent: number) => void;
+    }
+  ): Promise<DocumentSummary> => {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      form.append("file", file);
+      if (options?.title?.trim()) form.append("title", options.title.trim());
+      if (options?.description?.trim()) form.append("description", options.description.trim());
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/documents");
+      xhr.withCredentials = true;
+
+      const csrf = getCsrfToken();
+      if (csrf) {
+        xhr.setRequestHeader("X-CSRF-Token", csrf);
+      }
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && options?.onProgress) {
+          const pct = Math.min(100, Math.max(0, Math.round((evt.loaded / evt.total) * 100)));
+          options.onProgress(pct);
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            options?.onProgress?.(100);
+            resolve(JSON.parse(xhr.responseText) as DocumentSummary);
+          } catch {
+            reject(new ApiError(xhr.status, "Invalid response from upload endpoint"));
+          }
+        } else {
+          reject(new ApiError(xhr.status, extractApiErrorMessage(xhr.responseText, xhr.status)));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new ApiError(0, "Network error while uploading file"));
+      };
+
+      xhr.send(form);
+    });
+  },
   listOwned: () => request<DocumentSummary[]>("/api/documents/owned"),
   listSharedWithMe: () => request<DocumentSummary[]>("/api/documents/shared-with-me"),
   listSharedByMe: () => request<DocumentSummary[]>("/api/documents/shared-by-me"),
@@ -169,13 +251,22 @@ export const api = {
     request<ShareRecord>(`/api/documents/${docId}/shares/${shareId}/revoke`, { method: "POST" }),
 
   // Audit
-  listAuditLogs: (params?: { action?: string; outcome?: string; document_id?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.action) qs.set("action", params.action);
-    if (params?.outcome) qs.set("outcome", params.outcome);
-    if (params?.document_id) qs.set("document_id", params.document_id);
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return request<AuditLogEntry[]>(`/api/audit${suffix}`);
+  listAuditLogs: (params?: AuditLogQueryParams) =>
+    request<AuditLogEntry[]>(`/api/audit${buildAuditQueryString(params)}`),
+  listAuditLogsPaged: async (
+    params?: AuditLogQueryParams
+  ): Promise<{ items: AuditLogEntry[]; total: number }> => {
+    const res = await fetch(`/api/audit${buildAuditQueryString(params)}`, {
+      credentials: "include",
+    });
+    if (!res.ok) {
+      const rawText = await res.text();
+      throw new ApiError(res.status, extractApiErrorMessage(rawText, res.status));
+    }
+    const items = (await res.json()) as AuditLogEntry[];
+    const totalHeader = res.headers.get("X-Total-Count");
+    const total = totalHeader !== null ? Number(totalHeader) : items.length;
+    return { items, total: Number.isFinite(total) ? total : items.length };
   },
   verifyAuditChain: () => request<AuditVerification>("/api/audit/verify"),
 };

@@ -5,7 +5,9 @@ All database mutations run inside a transaction that is rolled back at the end o
 from __future__ import annotations
 
 import io
+import struct
 import uuid
+import zipfile
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -1100,3 +1102,332 @@ def test_weak_passwords_rejected_on_register_reset_and_change(make_client, weak_
         headers=_csrf_headers(c, reg_ok),
     )
     assert chg_ok.status_code == 200
+
+
+def _make_zip_bytes(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _make_ole2_bytes(stream_name: str) -> bytes:
+    """Construct a valid minimal 3-sector MS-CFB v3 OLE2 compound binary file."""
+    header = bytearray(512)
+    header[0:8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    struct.pack_into("<HHHH", header, 24, 0x003E, 0x0003, 0xFFFE, 9)  # v3, little-endian, 512B sector
+    struct.pack_into("<I", header, 44, 1)  # 1 FAT sector
+    struct.pack_into("<I", header, 48, 1)  # first directory sector index = 1
+    struct.pack_into("<I", header, 56, 4096)  # mini stream cutoff
+    struct.pack_into("<I", header, 60, 0xFFFFFFFE)  # no miniFAT
+    struct.pack_into("<I", header, 68, 0xFFFFFFFE)  # no DIFAT
+    struct.pack_into("<109I", header, 76, 0, *([0xFFFFFFFF] * 108))  # FAT sector at index 0
+
+    fat_sector = bytearray(512)
+    struct.pack_into("<128I", fat_sector, 0, 0xFFFFFFFD, 0xFFFFFFFE, *([0xFFFFFFFF] * 126))
+
+    dir_sector = bytearray(512)
+
+    def _write_dir_entry(offset: int, name: str, obj_type: int) -> None:
+        encoded = name.encode("utf-16-le") + b"\x00\x00"
+        dir_sector[offset : offset + len(encoded)] = encoded
+        struct.pack_into("<H", dir_sector, offset + 64, len(encoded))
+        dir_sector[offset + 66] = obj_type
+        struct.pack_into("<III", dir_sector, offset + 68, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF)
+        struct.pack_into("<II", dir_sector, offset + 116, 0xFFFFFFFE, 0)
+
+    _write_dir_entry(0, "Root Entry", 5)
+    _write_dir_entry(128, stream_name, 2)
+    return bytes(header + fat_sector + dir_sector)
+
+
+def _make_image_bytes(fmt: str) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (48, 48), (16, 185, 129)).save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def test_upload_supports_all_allowed_formats_and_blocks_spoofed_or_unsafe_files(make_client):
+    c = make_client()
+    email = f"formats-{uuid.uuid4().hex[:8]}@example.com"
+    auth = _register_user(c, email)
+    headers = _csrf_headers(c, auth)
+
+    doc_ole2 = _make_ole2_bytes("WordDocument")
+    xls_ole2 = _make_ole2_bytes("Workbook")
+    ppt_ole2 = _make_ole2_bytes("PowerPoint Document")
+    docx_bytes = _make_zip_bytes(
+        {
+            "[Content_Types].xml": b'<?xml version="1.0"?><Types></Types>',
+            "word/document.xml": (
+                b'<?xml version="1.0"?>'
+                b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                b"<w:body><w:p><w:r><w:t>Hello Docx</w:t></w:r></w:p></w:body></w:document>"
+            ),
+        }
+    )
+    xlsx_bytes = _make_zip_bytes(
+        {
+            "[Content_Types].xml": b'<?xml version="1.0"?><Types></Types>',
+            "xl/workbook.xml": b'<?xml version="1.0"?><workbook/>',
+            "xl/worksheets/sheet1.xml": b'<?xml version="1.0"?><worksheet><sheetData><row><c t="inlineStr"><is><t>100</t></is></c></row></sheetData></worksheet>',
+        }
+    )
+    pptx_bytes = _make_zip_bytes(
+        {
+            "[Content_Types].xml": b'<?xml version="1.0"?><Types></Types>',
+            "ppt/presentation.xml": b'<?xml version="1.0"?><presentation/>',
+            "ppt/slides/slide1.xml": (
+                b'<?xml version="1.0"?>'
+                b'<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                b'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:t>Slide One</a:t></p:sld>'
+            ),
+        }
+    )
+    odt_bytes = _make_zip_bytes(
+        {
+            "mimetype": b"application/vnd.oasis.opendocument.text",
+            "content.xml": (
+                b'<?xml version="1.0"?>'
+                b'<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+                b'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><text:p>ODT Body</text:p></office:document-content>'
+            ),
+        }
+    )
+    ods_bytes = _make_zip_bytes(
+        {
+            "mimetype": b"application/vnd.oasis.opendocument.spreadsheet",
+            "content.xml": (
+                b'<?xml version="1.0"?>'
+                b'<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+                b'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><text:p>ODS Cell</text:p></office:document-content>'
+            ),
+        }
+    )
+    odp_bytes = _make_zip_bytes(
+        {
+            "mimetype": b"application/vnd.oasis.opendocument.presentation",
+            "content.xml": (
+                b'<?xml version="1.0"?>'
+                b'<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+                b'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><text:p>ODP Slide</text:p></office:document-content>'
+            ),
+        }
+    )
+
+    valid_samples = [
+        ("sample.pdf", _make_pdf_bytes(), "application/pdf"),
+        ("legacy.doc", doc_ole2, "application/msword"),
+        ("resume (2).docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("open.odt", odt_bytes, "application/vnd.oasis.opendocument.text"),
+        ("memo.rtf", b"{\\rtf1\\ansi TrustVault RTF Document}", "application/rtf"),
+        ("notes.txt", b"Line 1\nLine 2 confidential text", "text/plain"),
+        ("readme.md", b"# Heading\n\nMarkdown notes", "text/markdown"),
+        ("legacy.xls", xls_ole2, "application/vnd.ms-excel"),
+        ("sheet.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        ("data.csv", b"user,role\nalice,owner\n", "text/csv"),
+        ("calc.ods", ods_bytes, "application/vnd.oasis.opendocument.spreadsheet"),
+        ("deck.ppt", ppt_ole2, "application/vnd.ms-powerpoint"),
+        ("slides.pptx", pptx_bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ("impress.odp", odp_bytes, "application/vnd.oasis.opendocument.presentation"),
+        ("photo.jpg", _make_image_bytes("JPEG"), "image/jpeg"),
+        ("photo2.jpeg", _make_image_bytes("JPEG"), "image/jpeg"),
+        ("diagram.png", _make_image_bytes("PNG"), "image/png"),
+        ("modern.webp", _make_image_bytes("WEBP"), "image/webp"),
+    ]
+
+    for fname, raw_bytes, expected_mime in valid_samples:
+        up = c.post(
+            "/api/documents",
+            files={"file": (fname, raw_bytes, "application/octet-stream")},
+            headers=headers,
+        )
+        assert up.status_code == 201, f"{fname} failed: {up.text}"
+        doc = up.json()
+        assert doc["content_type"] == expected_mime
+        assert doc["preview_status"] == "ready"
+        assert doc["page_count"] >= 1
+
+        view = c.get(f"/api/documents/{doc['id']}/view")
+        assert view.status_code == 200
+        assert len(view.json()["page_urls"]) >= 1
+
+        page1 = c.get(f"/api/documents/{doc['id']}/pages/1")
+        assert page1.status_code == 200
+        assert page1.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+        dl = c.get(f"/api/documents/{doc['id']}/download")
+        assert dl.status_code == 200
+        assert dl.content == raw_bytes
+
+    # Unsupported extension, disguised/spoofed content, and XXE XML must all return 400.
+    xxe_docx = _make_zip_bytes(
+        {
+            "[Content_Types].xml": b'<?xml version="1.0"?><Types></Types>',
+            "word/document.xml": b'<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><doc>&xxe;</doc>',
+        }
+    )
+    bad_samples = [
+        ("payload.exe", b"MZ\x90\x00" + b"A" * 64),
+        ("page.html", b"<script>alert(1)</script>"),
+        ("archive.zip", _make_zip_bytes({"hello.txt": b"hi"})),
+        ("fake.pdf", _make_image_bytes("PNG")),
+        ("trojan.txt", b"MZ\x90\x00\x03\x00binary\x00exe"),
+        ("fake.docx", _make_image_bytes("PNG")),
+        ("wrong.xlsx", docx_bytes),
+        ("badmime.odt", _make_zip_bytes({"mimetype": b"application/zip", "content.xml": b"<x/>"})),
+        ("xxe.docx", xxe_docx),
+        ("bad.rtf", b"Not actually rtf content"),
+        ("unclosed.rtf", b"{\\rtf1\\ansi Unclosed RTF brace"),
+        ("corrupt.pdf", b"%PDF-1.7\nnot-valid-xref"),
+        ("doc_as_xls.xls", doc_ole2),
+        ("xls_as_ppt.ppt", xls_ole2),
+        ("png_as_webp.webp", _make_image_bytes("PNG")),
+    ]
+    for bad_name, bad_bytes in bad_samples:
+        bad_resp = c.post(
+            "/api/documents",
+            files={"file": (bad_name, bad_bytes, "application/octet-stream")},
+            headers=headers,
+        )
+        assert bad_resp.status_code == 400, f"{bad_name} should fail validation, got {bad_resp.status_code}"
+
+
+def test_duplicate_filenames_store_independently_without_overwrite(make_client):
+    c = make_client()
+    email = f"dupfiles-{uuid.uuid4().hex[:8]}@example.com"
+    auth = _register_user(c, email)
+    headers = _csrf_headers(c, auth)
+
+    r1 = c.post(
+        "/api/documents",
+        files={"file": ("quarterly.txt", b"First quarter notes", "text/plain")},
+        headers=headers,
+    )
+    r2 = c.post(
+        "/api/documents",
+        files={"file": ("quarterly.txt", b"Second quarter updated notes", "text/plain")},
+        headers=headers,
+    )
+    assert r1.status_code == 201 and r2.status_code == 201
+    d1, d2 = r1.json(), r2.json()
+    assert d1["id"] != d2["id"]
+    assert d1["sha256"] != d2["sha256"]
+
+    assert c.get(f"/api/documents/{d1['id']}/download").content == b"First quarter notes"
+    assert c.get(f"/api/documents/{d2['id']}/download").content == b"Second quarter updated notes"
+
+
+def test_audit_log_filtering_by_filename_user_date_action_and_pagination(make_client, owner_conn, test_settings):
+    from app.services.audit import verify_audit_chain
+
+    alice_c = make_client()
+    bob_c = make_client()
+    stranger_c = make_client()
+
+    alice_email = f"alice-{uuid.uuid4().hex[:8]}@example.com"
+    bob_email = f"bob-{uuid.uuid4().hex[:8]}@example.com"
+    stranger_email = f"stranger-{uuid.uuid4().hex[:8]}@example.com"
+
+    alice_auth = _register_user(alice_c, alice_email, full_name="Alice Alpha")
+    bob_auth = _register_user(bob_c, bob_email, full_name="Bob Beta")
+    _register_user(stranger_c, stranger_email, full_name="Stranger Danger")
+    bob_id = bob_auth["user"]["id"]
+
+    up1 = alice_c.post(
+        "/api/documents",
+        files={"file": ("quarterly-budget.txt", b"Budget details", "text/plain")},
+        headers=_csrf_headers(alice_c, alice_auth),
+    )
+    up2 = alice_c.post(
+        "/api/documents",
+        files={"file": ("incident-summary.md", b"# Incident\nSummary", "text/markdown")},
+        headers=_csrf_headers(alice_c, alice_auth),
+    )
+    assert up1.status_code == 201 and up2.status_code == 201
+    budget_id = up1.json()["id"]
+    summary_id = up2.json()["id"]
+
+    share_resp = alice_c.post(
+        f"/api/documents/{budget_id}/shares",
+        json={"email": bob_email, "permission": "DOWNLOAD"},
+        headers=_csrf_headers(alice_c, alice_auth),
+    )
+    assert share_resp.status_code == 201
+    share_id = share_resp.json()["id"]
+
+    assert bob_c.get(f"/api/documents/{budget_id}/view").status_code == 200
+    assert bob_c.get(f"/api/documents/{budget_id}/download").status_code == 200
+    assert alice_c.post(
+        f"/api/documents/{budget_id}/shares/{share_id}/revoke",
+        headers=_csrf_headers(alice_c, alice_auth),
+    ).status_code == 200
+    assert alice_c.delete(
+        f"/api/documents/{summary_id}",
+        headers=_csrf_headers(alice_c, alice_auth),
+    ).status_code == 200
+
+    # 1. Exact & partial case-insensitive filename search.
+    exact_resp = alice_c.get("/api/audit", params={"filename": "quarterly-budget.txt"})
+    assert exact_resp.status_code == 200
+    exact_rows = exact_resp.json()
+    assert len(exact_rows) >= 5
+    assert all(r["resource_label"] == "quarterly-budget.txt" for r in exact_rows)
+
+    partial_resp = alice_c.get("/api/audit", params={"filename": "BUDGET"})
+    assert partial_resp.status_code == 200
+    assert {r["seq"] for r in partial_resp.json()} == {r["seq"] for r in exact_rows}
+
+    # 2. Search by user full name, email, and user ID.
+    by_name = alice_c.get("/api/audit", params={"user": "Bob Beta"}).json()
+    by_email = alice_c.get("/api/audit", params={"user": bob_email}).json()
+    by_id = alice_c.get("/api/audit", params={"user": bob_id}).json()
+    assert len(by_name) >= 2
+    assert {r["seq"] for r in by_name} == {r["seq"] for r in by_email} == {r["seq"] for r in by_id}
+    assert all(r["actor_name"] == "Bob Beta" and r["actor_email"] == bob_email for r in by_name)
+
+    # 3. Combined filename + user + action filters.
+    combined = alice_c.get(
+        "/api/audit",
+        params={"filename": "budget", "user": "Bob", "action": "DOCUMENT_DOWNLOADED"},
+    ).json()
+    assert len(combined) == 1
+    assert combined[0]["action"] == "DOCUMENT_DOWNLOADED"
+    assert combined[0]["resource_label"] == "quarterly-budget.txt"
+
+    # 4. Date range filters (valid empty future window vs invalid reversed range).
+    future = alice_c.get("/api/audit", params={"start_date": "2099-01-01T00:00:00Z"})
+    assert future.status_code == 200
+    assert future.json() == []
+    assert future.headers["X-Total-Count"] == "0"
+
+    bad_range = alice_c.get(
+        "/api/audit",
+        params={"start_date": "2027-01-02T00:00:00Z", "end_date": "2027-01-01T00:00:00Z"},
+    )
+    assert bad_range.status_code == 400
+
+    # 5. Server-side pagination with active filter preserves ordering and total count.
+    page1 = alice_c.get("/api/audit", params={"filename": "budget", "limit": 2, "offset": 0})
+    page2 = alice_c.get("/api/audit", params={"filename": "budget", "limit": 2, "offset": 2})
+    assert page1.status_code == 200 and page2.status_code == 200
+    assert int(page1.headers["X-Total-Count"]) == len(exact_rows)
+    p1_seqs = [r["seq"] for r in page1.json()]
+    p2_seqs = [r["seq"] for r in page2.json()]
+    assert len(p1_seqs) == 2 and len(p2_seqs) >= 1
+    assert set(p1_seqs).isdisjoint(set(p2_seqs))
+    assert min(p1_seqs) > max(p2_seqs)
+
+    # 6. Unauthorized / stranger access cannot view Alice's document or login logs via search.
+    stranger_search = stranger_c.get("/api/audit", params={"filename": "budget", "user": "Alice"})
+    assert stranger_search.status_code == 200
+    assert stranger_search.json() == []
+    assert make_client().get("/api/audit").status_code == 401
+
+    # 7. Historical chain integrity remains valid after search operations.
+    owner_session = Session(bind=owner_conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+    try:
+        assert verify_audit_chain(owner_session, test_settings.audit_hmac_key.get_secret_value()).valid is True
+    finally:
+        owner_session.close()

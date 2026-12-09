@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Download, Eye, FileText, Share2, Trash2, Upload } from "lucide-react";
 import { ApiError, api, formatBytes, formatDate } from "../api/client";
+import { FileTypeIcon } from "../components/FileTypeIcon";
+import { classifyFileType } from "../utils/fileTypes";
 import type { DocumentSummary } from "../types";
 
 export function MyDocumentsPage() {
@@ -79,47 +81,79 @@ export function MyDocumentsPage() {
                 </tr>
               </thead>
               <tbody>
-                {docs.map((doc) => (
-                  <tr key={doc.id}>
-                    <td>
-                      <Link to={`/documents/${doc.id}`} style={{ fontWeight: 600 }}>
-                        {doc.title || doc.original_filename}
-                      </Link>
-                      {doc.title && (
-                        <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>{doc.original_filename}</div>
-                      )}
-                    </td>
-                    <td className="mono">{doc.content_type}</td>
-                    <td>{formatBytes(doc.size_bytes)}</td>
-                    <td>
-                      <span className={`badge ${(doc.active_share_count || 0) > 0 ? "badge-blue" : "badge-slate"}`}>
-                        {(doc.active_share_count || 0) > 0 ? `${doc.active_share_count} active` : "Private"}
-                      </span>
-                    </td>
-                    <td>{formatDate(doc.created_at)}</td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                        <Link to={`/documents/${doc.id}`} className="btn btn-secondary btn-sm">
-                          <Eye size={14} /> View
-                        </Link>
-                        <a href={`/api/documents/${doc.id}/download`} className="btn btn-secondary btn-sm">
-                          <Download size={14} /> Download
-                        </a>
-                        <Link to={`/documents/${doc.id}/share`} className="btn btn-secondary btn-sm">
-                          <Share2 size={14} /> Share
-                        </Link>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          disabled={busyId === doc.id}
-                          onClick={() => handleDelete(doc)}
-                        >
-                          <Trash2 size={14} /> Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {docs.map((doc) => {
+                  const typeMeta = classifyFileType(doc.original_filename, doc.content_type);
+                  return (
+                    <tr key={doc.id}>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                          <span
+                            style={{
+                              width: "32px",
+                              height: "32px",
+                              borderRadius: "8px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              background: "var(--bg-elevated)",
+                              border: "1px solid var(--border)",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <FileTypeIcon
+                              filename={doc.original_filename}
+                              contentType={doc.content_type}
+                              size={17}
+                            />
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <Link to={`/documents/${doc.id}`} style={{ fontWeight: 600 }}>
+                              {doc.title || doc.original_filename}
+                            </Link>
+                            {doc.title && (
+                              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                                {doc.original_filename}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="badge badge-slate" title={doc.content_type}>
+                          {typeMeta.extension} · {typeMeta.label}
+                        </span>
+                      </td>
+                      <td>{formatBytes(doc.size_bytes)}</td>
+                      <td>
+                        <span className={`badge ${(doc.active_share_count || 0) > 0 ? "badge-blue" : "badge-slate"}`}>
+                          {(doc.active_share_count || 0) > 0 ? `${doc.active_share_count} active` : "Private"}
+                        </span>
+                      </td>
+                      <td>{formatDate(doc.created_at)}</td>
+                      <td>
+                        <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                          <Link to={`/documents/${doc.id}`} className="btn btn-secondary btn-sm">
+                            <Eye size={14} /> View
+                          </Link>
+                          <a href={`/api/documents/${doc.id}/download`} className="btn btn-secondary btn-sm">
+                            <Download size={14} /> Download
+                          </a>
+                          <Link to={`/documents/${doc.id}/share`} className="btn btn-secondary btn-sm">
+                            <Share2 size={14} /> Share
+                          </Link>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            disabled={busyId === doc.id}
+                            onClick={() => handleDelete(doc)}
+                          >
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

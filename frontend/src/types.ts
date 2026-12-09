@@ -74,6 +74,7 @@ export interface AuditLogEntry {
   request_id: string | null;
   actor_user_id: string | null;
   actor_email: string | null;
+  actor_name: string | null;
   actor_role: string | null;
   action: string;
   resource_type: string | null;
