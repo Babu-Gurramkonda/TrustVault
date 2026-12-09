@@ -13,7 +13,7 @@ services:
       - key: STORAGE_BACKEND
         value: r2
       - key: R2_REGION
-        value: auto
+        sync: false
       - key: APP_BASE_URL
         sync: false
       - key: TRUSTED_PROXY_IPS
