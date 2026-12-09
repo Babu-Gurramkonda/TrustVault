@@ -2,7 +2,9 @@ import { FormEvent, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { ApiError, api } from "../api/client";
+import { PasswordStrengthChecklist } from "../components/PasswordStrengthChecklist";
 import { useAuth } from "../context/AuthContext";
+import { getPasswordValidationError } from "../utils/passwordStrength";
 
 export function ResetPasswordPage() {
   const { user } = useAuth();
@@ -25,6 +27,11 @@ export function ResetPasswordPage() {
     setSuccess("");
     if (!token) {
       setError("Missing password reset token. Please request a new reset link.");
+      return;
+    }
+    const strengthErr = getPasswordValidationError(newPassword);
+    if (strengthErr) {
+      setError(strengthErr);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -91,6 +98,7 @@ export function ResetPasswordPage() {
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Choose a strong password"
                 />
+                <PasswordStrengthChecklist password={newPassword} />
               </div>
               <div className="form-group">
                 <label htmlFor="reset-confirm-pw">Confirm new password</label>

@@ -1,8 +1,10 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { KeyRound, Shield } from "lucide-react";
 import { ApiError, api, formatDate } from "../api/client";
+import { PasswordStrengthChecklist } from "../components/PasswordStrengthChecklist";
 import { useAuth } from "../context/AuthContext";
 import type { SessionSummary } from "../types";
+import { getPasswordValidationError } from "../utils/passwordStrength";
 
 export function SecuritySettingsPage() {
   const { setUser } = useAuth();
@@ -34,6 +36,11 @@ export function SecuritySettingsPage() {
     e.preventDefault();
     setError("");
     setSuccess("");
+    const strengthErr = getPasswordValidationError(newPassword);
+    if (strengthErr) {
+      setError(strengthErr);
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setError("New passwords do not match");
       return;
@@ -106,6 +113,7 @@ export function SecuritySettingsPage() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
               />
+              <PasswordStrengthChecklist password={newPassword} />
             </div>
             <div className="form-group">
               <label htmlFor="sec-confirm-pw">Confirm new password</label>

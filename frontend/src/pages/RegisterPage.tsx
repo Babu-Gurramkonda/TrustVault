@@ -2,7 +2,9 @@ import { FormEvent, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { ApiError, api } from "../api/client";
+import { PasswordStrengthChecklist } from "../components/PasswordStrengthChecklist";
 import { useAuth } from "../context/AuthContext";
+import { getPasswordValidationError } from "../utils/passwordStrength";
 
 export function RegisterPage() {
   const { user, setUser } = useAuth();
@@ -21,6 +23,11 @@ export function RegisterPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    const strengthErr = getPasswordValidationError(password);
+    if (strengthErr) {
+      setError(strengthErr);
+      return;
+    }
     if (password !== confirm) {
       setError("Passwords do not match");
       return;
@@ -92,6 +99,7 @@ export function RegisterPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Choose a strong password"
               />
+              <PasswordStrengthChecklist password={password} />
             </div>
             <div className="form-group">
               <label htmlFor="reg-confirm">Confirm password</label>

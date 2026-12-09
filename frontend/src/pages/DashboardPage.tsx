@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FileText, History, Share2, ShieldCheck, Upload, Users } from "lucide-react";
+import { FileText, History, Share2, ShieldCheck, Users } from "lucide-react";
 import { api, formatDate } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { AuditLogEntry, AuditVerification, DocumentSummary } from "../types";
@@ -52,9 +52,6 @@ export function DashboardPage() {
           <h1 className="page-title">Welcome, {user?.full_name || user?.email}</h1>
           <p className="page-subtitle">Overview of your private vault, active shares, and audit integrity.</p>
         </div>
-        <Link to="/upload" className="btn btn-primary">
-          <Upload size={16} /> Upload Document
-        </Link>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}

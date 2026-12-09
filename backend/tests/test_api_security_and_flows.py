@@ -1054,3 +1054,49 @@ def test_audit_checkpoint_verification_catches_tampered_checkpoint_and_forged_db
         assert "signature mismatch" in (bad_sig.reason or "").lower()
     finally:
         owner_session.close()
+
+
+@pytest.mark.parametrize(
+    "weak_password",
+    [
+        "Short1!",
+        "alllowercase1!",
+        "ALLUPPERCASE1!",
+        "NoNumbersHere!",
+        "NoSpecial123",
+        " LeadingSpace1!",
+    ],
+)
+def test_weak_passwords_rejected_on_register_reset_and_change(make_client, weak_password: str):
+    c = make_client()
+    email = f"pwpolicy-{uuid.uuid4().hex[:8]}@example.com"
+
+    # 1. Registration rejects weak password directly at the API boundary.
+    reg_bad = c.post(
+        "/api/auth/register",
+        json={"email": email, "full_name": "Policy Tester", "password": weak_password},
+    )
+    assert reg_bad.status_code == 422
+
+    # 2. Password reset rejects weak password at the API boundary even with a syntactically valid token.
+    reset_bad = c.post(
+        "/api/auth/reset-password",
+        json={"token": "x" * 32, "new_password": weak_password},
+    )
+    assert reset_bad.status_code == 422
+
+    # 3. Valid strong password succeeds on registration, and change-password rejects weak candidates then accepts strong one.
+    reg_ok = _register_user(c, email, password="StrongInit1!")
+    chg_bad = c.post(
+        "/api/security/change-password",
+        json={"current_password": "StrongInit1!", "new_password": weak_password},
+        headers=_csrf_headers(c, reg_ok),
+    )
+    assert chg_bad.status_code == 422
+
+    chg_ok = c.post(
+        "/api/security/change-password",
+        json={"current_password": "StrongInit1!", "new_password": "ValidStrong2@"},
+        headers=_csrf_headers(c, reg_ok),
+    )
+    assert chg_ok.status_code == 200

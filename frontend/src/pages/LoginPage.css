@@ -1,0 +1,32 @@
+.login-pw-wrap {
+  position: relative;
+}
+
+.login-pw-input {
+  padding-right: 2.55rem !important;
+}
+
+.login-pw-toggle {
+  position: absolute;
+  right: 0.45rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.3rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+
+.login-pw-toggle:hover {
+  color: var(--text);
+}
+
+.login-pw-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

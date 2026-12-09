@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
+
+_RE_UPPER = re.compile(r"[A-Z]")
+_RE_LOWER = re.compile(r"[a-z]")
+_RE_DIGIT = re.compile(r"[0-9]")
+_RE_SPECIAL = re.compile(r"[^A-Za-z0-9\s]")
 
 
 def _validate_password_strength(value: str) -> str:
@@ -13,6 +19,14 @@ def _validate_password_strength(value: str) -> str:
         raise ValueError("Password must not exceed 128 characters")
     if value.strip() != value or not value.strip():
         raise ValueError("Password must not start or end with whitespace")
+    if not _RE_UPPER.search(value):
+        raise ValueError("Password must include at least one uppercase letter")
+    if not _RE_LOWER.search(value):
+        raise ValueError("Password must include at least one lowercase letter")
+    if not _RE_DIGIT.search(value):
+        raise ValueError("Password must include at least one number")
+    if not _RE_SPECIAL.search(value):
+        raise ValueError("Password must include at least one special character")
     return value
 
 
