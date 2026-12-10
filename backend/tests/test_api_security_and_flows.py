@@ -60,6 +60,8 @@ def test_settings(tmp_path, test_db_urls):
             "audit_checkpoint_path": str(checkpoints),
             "cookie_secure": True,
             "max_upload_bytes": 1024 * 1024,
+            "email_provider": "smtp",
+            "resend_api_key": None,
             "smtp_host": None,
         }
     )
@@ -604,6 +606,62 @@ def test_forgot_and_reset_password_unlocks_account_revokes_sessions_and_prevents
         # Sign in immediately with new password works (lockout cleared).
         login_ok = c1.post("/api/auth/login", json={"email": email, "password": "BrandNewPassword123!"})
         assert login_ok.status_code == 200
+
+    app.dependency_overrides.clear()
+
+
+def test_forgot_password_uses_resend_https_api_when_configured(db_session, test_settings):
+    import json
+    from unittest.mock import patch
+    from urllib.parse import parse_qs, urlparse
+    import httpx
+    from pydantic import SecretStr
+
+    sent_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer re_route_test_secret"
+        assert request.headers["user-agent"] == "TrustVault/1.0"
+        sent_payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"id": "email_route_1"})
+
+    real_client = httpx.Client
+    resend_settings = test_settings.model_copy(
+        update={
+            "email_provider": "resend",
+            "resend_api_key": SecretStr("re_route_test_secret"),
+            "smtp_from_email": "onboarding@resend.dev",
+            "app_base_url": "https://vault.example.com",
+            "forgot_password_cooldown_seconds": 0,
+        }
+    )
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_app_settings] = lambda: resend_settings
+
+    with (
+        TestClient(app, base_url="https://vault.example.com") as client,
+        patch(
+            "app.services.email.httpx.Client",
+            side_effect=lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+        ),
+    ):
+        email = f"resend-{uuid.uuid4().hex[:8]}@example.com"
+        _register_user(client, email, password="OldPassword123!")
+
+        resp = client.post("/api/auth/forgot-password", json={"email": email})
+        assert resp.status_code == 200
+        assert resp.json()["message"] == "If an account exists for that email, a password reset link has been sent."
+        assert len(sent_payloads) == 1
+        assert sent_payloads[0]["from"] == "TrustVault <onboarding@resend.dev>"
+        assert sent_payloads[0]["to"] == [email]
+
+        text_body = sent_payloads[0]["text"]
+        reset_line = next(line for line in text_body.splitlines() if line.startswith("https://vault.example.com/reset-password?token="))
+        token = parse_qs(urlparse(reset_line).query)["token"][0]
+        ok = client.post("/api/auth/reset-password", json={"token": token, "new_password": "BrandNewPassword123!"})
+        assert ok.status_code == 200
 
     app.dependency_overrides.clear()
 

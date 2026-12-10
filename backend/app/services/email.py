@@ -1,4 +1,4 @@
-"""SMTP email delivery service for TrustVault password reset links."""
+"""Email delivery services (SMTP and Resend HTTPS API) for TrustVault password reset links."""
 from __future__ import annotations
 
 import html
@@ -8,9 +8,14 @@ import ssl
 from email.message import EmailMessage
 from typing import Protocol
 
+import httpx
+from pydantic import SecretStr
+
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+
+RESEND_API_URL = "https://api.resend.com/emails"
 
 
 class EmailConfigurationError(RuntimeError):
@@ -46,6 +51,59 @@ class UnconfiguredEmailSender:
         )
 
 
+def _build_reset_email_content(
+    *,
+    full_name: str,
+    reset_url: str,
+    expires_minutes: int,
+) -> tuple[str, str, str]:
+    greeting_name = full_name.strip() or "there"
+    subject = "Reset your TrustVault password"
+    text_body = (
+        f"Hi {greeting_name},\n\n"
+        "We received a request to reset your TrustVault password.\n"
+        f"Use the link below within {expires_minutes} minutes to choose a new password:\n\n"
+        f"{reset_url}\n\n"
+        "Completing this reset will revoke all active sessions and clear any temporary login lockout.\n"
+        "If you did not request a password reset, you can safely ignore this email.\n"
+    )
+    safe_name = html.escape(greeting_name)
+    safe_url = html.escape(reset_url, quote=True)
+    html_body = (
+        "<html><body style=\"font-family: Arial, sans-serif; color: #1e293b; line-height: 1.5;\">"
+        f"<p>Hi {safe_name},</p>"
+        "<p>We received a request to reset your <strong>TrustVault</strong> password.</p>"
+        f"<p>Click the button below within <strong>{expires_minutes} minutes</strong> to choose a new password:</p>"
+        f"<p><a href=\"{safe_url}\" style=\"display:inline-block;padding:10px 18px;background:#0f172a;"
+        "color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Reset Password</a></p>"
+        f"<p style=\"font-size:12px;color:#475569;word-break:break-all;\">Or copy this link: {safe_url}</p>"
+        "<p style=\"font-size:13px;color:#475569;\">"
+        "Completing this reset revokes all active sessions and clears any temporary login lockout. "
+        "If you did not request a password reset, you can safely ignore this email.</p>"
+        "</body></html>"
+    )
+    return subject, text_body, html_body
+
+
+def _unwrap_secret(value: SecretStr | str | None) -> str:
+    if value is None:
+        return ""
+    raw = value.get_secret_value() if isinstance(value, SecretStr) else str(value)
+    return raw.strip()
+
+
+def _extract_resend_error_name(response: httpx.Response) -> str | None:
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        name = data.get("name") or data.get("code")
+        if isinstance(name, str) and name.strip():
+            return name.strip()[:64]
+    return None
+
+
 class SmtpEmailSender:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -63,35 +121,15 @@ class SmtpEmailSender:
         if not host or not from_email:
             raise EmailConfigurationError("SMTP_HOST and SMTP_FROM_EMAIL are required.")
 
-        greeting_name = full_name.strip() or "there"
+        subject, text_body, html_body = _build_reset_email_content(
+            full_name=full_name,
+            reset_url=reset_url,
+            expires_minutes=expires_minutes,
+        )
         msg = EmailMessage()
-        msg["Subject"] = "Reset your TrustVault password"
+        msg["Subject"] = subject
         msg["From"] = from_email
         msg["To"] = to_email
-
-        text_body = (
-            f"Hi {greeting_name},\n\n"
-            "We received a request to reset your TrustVault password.\n"
-            f"Use the link below within {expires_minutes} minutes to choose a new password:\n\n"
-            f"{reset_url}\n\n"
-            "Completing this reset will revoke all active sessions and clear any temporary login lockout.\n"
-            "If you did not request a password reset, you can safely ignore this email.\n"
-        )
-        safe_name = html.escape(greeting_name)
-        safe_url = html.escape(reset_url, quote=True)
-        html_body = (
-            "<html><body style=\"font-family: Arial, sans-serif; color: #1e293b; line-height: 1.5;\">"
-            f"<p>Hi {safe_name},</p>"
-            "<p>We received a request to reset your <strong>TrustVault</strong> password.</p>"
-            f"<p>Click the button below within <strong>{expires_minutes} minutes</strong> to choose a new password:</p>"
-            f"<p><a href=\"{safe_url}\" style=\"display:inline-block;padding:10px 18px;background:#0f172a;"
-            "color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Reset Password</a></p>"
-            f"<p style=\"font-size:12px;color:#475569;word-break:break-all;\">Or copy this link: {safe_url}</p>"
-            "<p style=\"font-size:13px;color:#475569;\">"
-            "Completing this reset revokes all active sessions and clears any temporary login lockout. "
-            "If you did not request a password reset, you can safely ignore this email.</p>"
-            "</body></html>"
-        )
 
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
@@ -122,7 +160,66 @@ class SmtpEmailSender:
             raise EmailDeliveryError(f"SMTP delivery failed: {exc.__class__.__name__}") from exc
 
 
+class ResendEmailSender:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def send_password_reset_email(
+        self,
+        *,
+        to_email: str,
+        full_name: str,
+        reset_url: str,
+        expires_minutes: int,
+    ) -> None:
+        api_key = _unwrap_secret(self._settings.resend_api_key)
+        from_email = (self._settings.smtp_from_email or "").strip()
+        if not api_key or not from_email:
+            raise EmailConfigurationError(
+                "RESEND_API_KEY and SMTP_FROM_EMAIL are required when EMAIL_PROVIDER='resend'."
+            )
+
+        subject, text_body, html_body = _build_reset_email_content(
+            full_name=full_name,
+            reset_url=reset_url,
+            expires_minutes=expires_minutes,
+        )
+        from_header = from_email if "<" in from_email else f"TrustVault <{from_email}>"
+        payload = {
+            "from": from_header,
+            "to": [to_email],
+            "subject": subject,
+            "text": text_body,
+            "html": html_body,
+        }
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "TrustVault/1.0",
+        }
+
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                response = client.post(RESEND_API_URL, json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            logger.warning("Resend email delivery failed (%s)", exc.__class__.__name__)
+            raise EmailDeliveryError(f"Resend delivery failed: {exc.__class__.__name__}") from exc
+
+        if response.status_code < 200 or response.status_code >= 300:
+            error_name = _extract_resend_error_name(response)
+            logger.warning(
+                "Resend email delivery failed with status %s (%s)",
+                response.status_code,
+                error_name or "unknown_error",
+            )
+            raise EmailDeliveryError(f"Resend delivery failed with status {response.status_code}")
+
+
 def build_email_sender(settings: Settings) -> EmailSender:
+    if settings.email_provider == "resend":
+        if _unwrap_secret(settings.resend_api_key) and (settings.smtp_from_email or "").strip():
+            return ResendEmailSender(settings)
+        return UnconfiguredEmailSender()
     if settings.smtp_host and settings.smtp_host.strip():
         return SmtpEmailSender(settings)
     return UnconfiguredEmailSender()

@@ -141,3 +141,39 @@ def test_smtp_and_app_base_url_validation():
         smtp_from_email="no-reply@example.com",
     )
     assert prod_s.app_base_url == "https://vault.example.com"
+
+
+def test_resend_email_provider_configuration_validation():
+    with pytest.raises(ValidationError):
+        make_settings(email_provider="invalid_provider")
+
+    # Missing RESEND_API_KEY
+    with pytest.raises(ValidationError):
+        make_settings(email_provider="resend", smtp_from_email="onboarding@resend.dev")
+
+    # Missing SMTP_FROM_EMAIL
+    with pytest.raises(ValidationError):
+        make_settings(email_provider="resend", resend_api_key="re_test_secret_value")
+
+    # Production requires APP_BASE_URL when EMAIL_PROVIDER=resend
+    with pytest.raises(ValidationError):
+        make_settings(
+            environment="production",
+            cookie_secure=True,
+            email_provider="resend",
+            resend_api_key="re_test_secret_value",
+            smtp_from_email="onboarding@resend.dev",
+        )
+
+    # Valid Resend config does not require SMTP_HOST and redacts RESEND_API_KEY
+    resend_s = make_settings(
+        environment="production",
+        cookie_secure=True,
+        email_provider="RESEND",
+        resend_api_key="re_test_secret_value",
+        smtp_from_email="onboarding@resend.dev",
+        app_base_url="https://vault.example.com/",
+    )
+    assert resend_s.email_provider == "resend"
+    assert resend_s.app_base_url == "https://vault.example.com"
+    assert "re_test_secret_value" not in (repr(resend_s) + str(resend_s))
