@@ -99,11 +99,11 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="card" style={{ marginBottom: "1.5rem" }}>
+          <div className="card card-animate" style={{ marginBottom: "1.5rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: "1.05rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <ShieldCheck size={18} color={!isAdmin || verification?.valid ? "#10b981" : "#ef4444"} />
+                  <ShieldCheck size={18} color={!isAdmin || verification?.valid ? "var(--success)" : "var(--danger)"} />
                   {isAdmin ? "Audit Chain Integrity" : "Tamper-Evident Audit Trail"}
                 </h2>
                 <p style={{ margin: "0.25rem 0 0", fontSize: "0.88rem", color: "var(--text-muted)" }}>
@@ -120,7 +120,7 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="card">
+          <div className="card card-animate">
             <h2 style={{ margin: "0 0 0.85rem", fontSize: "1.05rem" }}>Recent Security Events</h2>
             {recentAudit.length === 0 ? (
               <p style={{ color: "var(--text-muted)", margin: 0 }}>No security events recorded yet.</p>

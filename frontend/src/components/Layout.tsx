@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
+  ChevronLeft,
+  ChevronRight,
   FileText,
   History,
   LayoutDashboard,
@@ -16,11 +18,73 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { ThemeToggle } from "./ThemeToggle";
+
+const SIDEBAR_STORAGE_KEY = "tv_sidebar_collapsed";
+
+const NAV_GROUPS = [
+  {
+    section: "Workspace",
+    items: [
+      { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+      { to: "/documents", label: "My Documents", icon: FileText, end: false },
+      { to: "/upload", label: "Upload Document", icon: Upload, end: false },
+    ],
+  },
+  {
+    section: "Sharing",
+    items: [
+      { to: "/shared-with-me", label: "Shared With Me", icon: Users, end: false },
+      { to: "/shared-by-me", label: "Shared By Me", icon: Share2, end: false },
+      { to: "/share", label: "Share Document", icon: Lock, end: false },
+    ],
+  },
+  {
+    section: "Governance",
+    items: [
+      { to: "/audit", label: "Audit Logs", icon: History, end: false },
+      { to: "/profile", label: "Profile", icon: UserCircle, end: false },
+      { to: "/security", label: "Security Settings", icon: Shield, end: false },
+    ],
+  },
+] as const;
+
+function readInitialCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readInitialCollapsed);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
+
+  const toggleDesktopSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      return next;
+    });
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -33,86 +97,91 @@ export function Layout() {
   const closeMobile = () => setSidebarOpen(false);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <div
         className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`}
         onClick={closeMobile}
         aria-hidden="true"
       />
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Main navigation">
-        <div className="brand">
-          <span className="brand-badge">
-            <ShieldCheck size={20} />
-          </span>
-          <span className="brand-title">TrustVault</span>
-          {sidebarOpen && (
+      <div className="sidebar-shell">
+        <aside className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Main navigation">
+          <div className="brand">
+            <span className="brand-badge" title={sidebarCollapsed ? "TrustVault" : undefined}>
+              <ShieldCheck size={20} />
+            </span>
+            <span className="brand-title">TrustVault</span>
+            {sidebarOpen && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm mobile-menu-btn"
+                style={{ marginLeft: "auto" }}
+                onClick={closeMobile}
+                aria-label="Close navigation"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          {NAV_GROUPS.map((group) => (
+            <div key={group.section} className="nav-group">
+              <div className="nav-section">{group.section}</div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={navClass}
+                    onClick={closeMobile}
+                    title={sidebarCollapsed ? item.label : undefined}
+                    aria-label={item.label}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span className="nav-label">{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
+
+          <div className="sidebar-footer">
+            <div className="sidebar-user-box">
+              <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                Signed in as{" "}
+                <strong style={{ color: "var(--text)", display: "block", marginTop: "0.1rem" }}>
+                  {user?.full_name || user?.email}
+                </strong>
+              </div>
+              <div style={{ marginTop: "0.35rem" }}>
+                <span className="badge badge-slate">role: {user?.role}</span>
+              </div>
+            </div>
             <button
               type="button"
-              className="btn btn-secondary btn-sm mobile-menu-btn"
-              style={{ marginLeft: "auto" }}
-              onClick={closeMobile}
-              aria-label="Close navigation"
+              className="btn btn-secondary sidebar-signout-btn"
+              onClick={handleLogout}
+              title={sidebarCollapsed ? "Sign Out" : undefined}
+              aria-label="Sign Out"
             >
-              <X size={16} />
+              <LogOut size={16} aria-hidden="true" />
+              <span className="nav-label">Sign Out</span>
             </button>
-          )}
-        </div>
-
-        <div className="nav-section">Workspace</div>
-        <NavLink to="/" end className={navClass} onClick={closeMobile}>
-          <LayoutDashboard size={17} /> Dashboard
-        </NavLink>
-        <NavLink to="/documents" className={navClass} onClick={closeMobile}>
-          <FileText size={17} /> My Documents
-        </NavLink>
-        <NavLink to="/upload" className={navClass} onClick={closeMobile}>
-          <Upload size={17} /> Upload Document
-        </NavLink>
-
-        <div className="nav-section">Sharing</div>
-        <NavLink to="/shared-with-me" className={navClass} onClick={closeMobile}>
-          <Users size={17} /> Shared With Me
-        </NavLink>
-        <NavLink to="/shared-by-me" className={navClass} onClick={closeMobile}>
-          <Share2 size={17} /> Shared By Me
-        </NavLink>
-        <NavLink to="/share" className={navClass} onClick={closeMobile}>
-          <Lock size={17} /> Share Document
-        </NavLink>
-
-        <div className="nav-section">Governance</div>
-        <NavLink to="/audit" className={navClass} onClick={closeMobile}>
-          <History size={17} /> Audit Logs
-        </NavLink>
-        <NavLink to="/profile" className={navClass} onClick={closeMobile}>
-          <UserCircle size={17} /> Profile
-        </NavLink>
-        <NavLink to="/security" className={navClass} onClick={closeMobile}>
-          <Shield size={17} /> Security Settings
-        </NavLink>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-user-box">
-            <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-              Signed in as{" "}
-              <strong style={{ color: "var(--text)", display: "block", marginTop: "0.1rem" }}>
-                {user?.full_name || user?.email}
-              </strong>
-            </div>
-            <div style={{ marginTop: "0.35rem" }}>
-              <span className="badge badge-slate">role: {user?.role}</span>
-            </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ width: "100%" }}
-            onClick={handleLogout}
-          >
-            <LogOut size={16} /> Sign Out
-          </button>
-        </div>
-      </aside>
+        </aside>
+
+        <button
+          type="button"
+          className="sidebar-edge-toggle"
+          onClick={toggleDesktopSidebar}
+          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+        </button>
+      </div>
 
       <div className="main-area">
         <header className="topbar">
@@ -129,9 +198,12 @@ export function Layout() {
               Zero-Trust Server-Enforced Document Sharing
             </span>
           </div>
-          <span className="badge badge-green">
-            <ShieldCheck size={13} /> Server Auth Active
-          </span>
+          <div className="topbar-right">
+            <ThemeToggle />
+            <span className="badge badge-green">
+              <ShieldCheck size={13} /> Server Auth Active
+            </span>
+          </div>
         </header>
 
         <main className="content">

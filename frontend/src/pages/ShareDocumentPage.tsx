@@ -137,8 +137,8 @@ export function ShareDocumentPage() {
                   value={permission}
                   onChange={(e) => setPermission(e.target.value as "VIEW" | "DOWNLOAD")}
                 >
-                  <option value="VIEW">VIEW — Watermarked preview only (download blocked)</option>
-                  <option value="DOWNLOAD">DOWNLOAD — Preview and download original file</option>
+                  <option value="VIEW">View Only</option>
+                  <option value="DOWNLOAD">View &amp; Download</option>
                 </select>
               </div>
               <div className="form-group">

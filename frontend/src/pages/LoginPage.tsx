@@ -1,12 +1,45 @@
 import { FormEvent, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, ShieldCheck } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  History,
+  Lock,
+  Share2,
+  ShieldCheck,
+} from "lucide-react";
 import { ApiError, api } from "../api/client";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
 import "./LoginPage.css";
+
+const SECURITY_HIGHLIGHTS = [
+  {
+    title: "Secure Document Management",
+    icon: ShieldCheck,
+    accent: "green",
+  },
+  {
+    title: "Activity and Audit Tracking",
+    icon: History,
+    accent: "blue",
+  },
+  {
+    title: "Controlled Document Sharing",
+    icon: Share2,
+    accent: "blue",
+  },
+  {
+    title: "Privacy-Focused Access",
+    icon: Lock,
+    accent: "green",
+  },
+] as const;
 
 export function LoginPage() {
   const { user, setUser } = useAuth();
+  const { showSuccess } = useToast();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,6 +58,7 @@ export function LoginPage() {
     try {
       const res = await api.login(email, password);
       setUser(res.user);
+      showSuccess("Login successful! Welcome back.");
       navigate("/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to sign in");
@@ -34,74 +68,124 @@ export function LoginPage() {
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-shell">
-        <div className="auth-card">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
-            <span className="brand-badge">
-              <ShieldCheck size={22} />
-            </span>
-            <div>
-              <h1 style={{ margin: 0, fontSize: "1.35rem" }}>Sign in to TrustVault</h1>
-              <p style={{ margin: "0.15rem 0 0", fontSize: "0.85rem", color: "var(--text-muted)" }}>
-                Server-verified sessions &amp; tamper-evident auditing
-              </p>
+    <div className="login-page">
+      <ThemeToggle className="auth-theme-corner" />
+      <div className="login-bg-glow" aria-hidden="true" />
+      <div className="login-layout">
+        <section className="login-about" aria-label="About TrustVault">
+          <div className="login-about-top">
+            <div className="login-brand-row">
+              <span className="login-brand-badge">
+                <ShieldCheck size={22} />
+              </span>
+              <span className="login-brand-name">TrustVault</span>
+            </div>
+
+            <div className="login-shield-illustration" aria-hidden="true">
+              <div className="login-shield-ring" />
+              <div className="login-shield-core">
+                <ShieldCheck size={34} />
+              </div>
             </div>
           </div>
 
-          {error && <div className="alert alert-error" role="alert">{error}</div>}
-
-          <form onSubmit={handleSubmit}>
-            <div className="form-group">
-              <label htmlFor="login-email">Email address</label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-              />
-            </div>
-            <div className="form-group">
-              <div className="label-row">
-                <label htmlFor="login-password">Password</label>
-                <Link to="/forgot-password" style={{ fontSize: "0.82rem" }}>
-                  Forgot password?
-                </Link>
-              </div>
-              <div className="login-pw-wrap">
-                <input
-                  id="login-password"
-                  type={showPassword ? "text" : "password"}
-                  className="login-pw-input"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                />
-                <button
-                  type="button"
-                  className="login-pw-toggle"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  title={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={submitting}>
-              {submitting ? "Signing in..." : "Sign In"}
-            </button>
-          </form>
-
-          <p style={{ marginTop: "1.25rem", marginBottom: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
-            New to TrustVault? <Link to="/register">Create an account</Link>
+          <h1 className="login-hero-heading">
+            Your Documents. Your Security. Your Control.
+          </h1>
+          <p className="login-hero-description">
+            TrustVault helps you securely store, manage and share your important documents with confidence.
           </p>
-        </div>
+
+          <ul className="login-highlights">
+            {SECURITY_HIGHLIGHTS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.title} className="login-highlight-item">
+                  <span className={`login-highlight-icon ${item.accent}`} aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                  <span className="login-highlight-text">{item.title}</span>
+                </li>
+              );
+            })}
+          </ul>
+
+          <p className="login-tagline">
+            One place for your important documents.
+          </p>
+        </section>
+
+        <section className="login-form-panel" aria-label="Sign in">
+          <div className="auth-card login-form-card">
+            <div className="login-form-header">
+              <h2 className="login-welcome-heading">Welcome Back</h2>
+              <p className="login-welcome-subtext">
+                Sign in to access your encrypted TrustVault workspace
+              </p>
+            </div>
+
+            {error && (
+              <div className="alert alert-error" role="alert">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit}>
+              <div className="form-group">
+                <label htmlFor="login-email">Email address</label>
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                />
+              </div>
+              <div className="form-group">
+                <div className="label-row">
+                  <label htmlFor="login-password">Password</label>
+                  <Link to="/forgot-password" style={{ fontSize: "0.82rem" }}>
+                    Forgot password?
+                  </Link>
+                </div>
+                <div className="login-pw-wrap">
+                  <input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    className="login-pw-input"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                  />
+                  <button
+                    type="button"
+                    className="login-pw-toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="btn btn-primary login-submit-btn"
+                disabled={submitting}
+              >
+                {submitting ? "Signing in..." : "Sign In"}
+              </button>
+            </form>
+
+            <p className="login-register-prompt">
+              New to TrustVault? <Link to="/register">Create an account</Link>
+            </p>
+          </div>
+        </section>
       </div>
     </div>
   );

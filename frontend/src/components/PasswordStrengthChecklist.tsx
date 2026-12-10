@@ -23,9 +23,9 @@ export function PasswordStrengthChecklist({ password }: { password: string }) {
         {checks.map((item) => (
           <li key={item.key} className={`pw-check-item ${item.met ? "met" : ""}`}>
             {item.met ? (
-              <CheckCircle2 size={13} color="#34d399" aria-hidden="true" />
+              <CheckCircle2 size={13} color="var(--success)" aria-hidden="true" />
             ) : (
-              <Circle size={13} color="#64748b" aria-hidden="true" />
+              <Circle size={13} color="var(--text-subtle)" aria-hidden="true" />
             )}
             <span>{item.label}</span>
           </li>

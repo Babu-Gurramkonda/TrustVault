@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { AlertCircle, CheckCircle2, FolderOpen, Lock, Upload, X } from "lucide-react";
 import { ApiError, api, formatBytes } from "../api/client";
 import { FileTypeIcon } from "../components/FileTypeIcon";
+import { useToast } from "../context/ToastContext";
 import {
   ACCEPT_FILE_TYPES_ATTR,
   classifyFileType,
@@ -23,6 +24,7 @@ interface QueuedFileItem {
 }
 
 export function UploadDocumentPage() {
+  const { showSuccess } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<QueuedFileItem[]>([]);
   const [dragActive, setDragActive] = useState(false);
@@ -121,6 +123,7 @@ export function UploadDocumentPage() {
               : it
           )
         );
+        showSuccess("Document uploaded successfully!");
       } catch (err) {
         const message = err instanceof ApiError ? err.message : "Upload failed";
         setItems((prev) =>
@@ -234,7 +237,7 @@ export function UploadDocumentPage() {
           {items.length > 0 && (
             <div className="upload-queue" aria-label="Selected upload files">
               {items.map((item) => (
-                <div key={item.localId} className="upload-queue-item">
+                <div key={item.localId} className={`upload-queue-item is-${item.status}`}>
                   <div className="upload-queue-top">
                     <div className="upload-queue-meta">
                       <FileTypeIcon filename={item.file.name} contentType={item.file.type} size={18} />
@@ -347,8 +350,8 @@ export function UploadDocumentPage() {
             {uploadingBatch
               ? "Validating & Uploading..."
               : readyItems.length > 1
-                ? `Upload ${readyItems.length} Files Privately`
-                : "Upload Privately"}
+                ? `Upload ${readyItems.length} Files`
+                : "Upload"}
           </button>
         </form>
       </div>

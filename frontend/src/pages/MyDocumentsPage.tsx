@@ -63,7 +63,7 @@ export function MyDocumentsPage() {
           <p style={{ margin: 0 }}>Loading your documents...</p>
         ) : docs.length === 0 ? (
           <div style={{ textAlign: "center", padding: "2rem 1rem" }}>
-            <FileText size={36} color="#64748b" />
+            <FileText size={36} color="var(--text-subtle)" />
             <p style={{ color: "var(--text-muted)" }}>You haven&apos;t uploaded any documents yet.</p>
             <Link to="/upload" className="btn btn-primary">Upload your first document</Link>
           </div>

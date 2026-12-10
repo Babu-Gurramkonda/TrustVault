@@ -1,18 +1,23 @@
 .upload-dropzone {
   border: 2px dashed var(--border-strong);
   border-radius: 10px;
-  background: rgba(9, 11, 14, 0.55);
+  background: var(--bg-surface-muted);
   padding: 1.75rem 1.25rem;
   text-align: center;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
   margin-bottom: 1rem;
 }
 
 .upload-dropzone:hover,
 .upload-dropzone.drag-active {
-  border-color: var(--success);
-  background: rgba(16, 185, 129, 0.08);
+  border-color: var(--dropzone-active-border);
+  background: var(--dropzone-active-bg);
+  box-shadow: 0 0 0 3px var(--dropzone-active-ring);
+}
+
+.upload-dropzone.drag-active {
+  transform: scale(1.01);
 }
 
 .upload-hidden-input {
@@ -29,7 +34,14 @@
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 0.75rem 0.85rem;
-  background: rgba(9, 11, 14, 0.45);
+  background: var(--bg-surface-subtle);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.upload-queue-item.is-success {
+  border-color: var(--upload-success-border);
+  background: var(--dropzone-active-bg);
+  animation: tvFadeSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .upload-queue-top {
@@ -63,7 +75,7 @@
 .upload-item-error {
   margin-top: 0.4rem;
   font-size: 0.79rem;
-  color: #fca5a5;
+  color: var(--upload-item-error);
 }
 
 .upload-formats-note {

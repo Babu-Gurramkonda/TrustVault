@@ -18,7 +18,11 @@ export function FileTypeIcon({
   size?: number;
 }) {
   const meta = classifyFileType(filename, contentType);
-  const props = { size, color: meta.accentColor, "aria-label": `${meta.label} file` };
+  const props = {
+    size,
+    color: `var(--filetype-${meta.category})`,
+    "aria-label": `${meta.label} file`,
+  };
 
   if (meta.category === "pdf") return <FileText {...props} />;
   if (meta.category === "word") return <FileText {...props} />;

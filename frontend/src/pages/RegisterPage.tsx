@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { ApiError, api } from "../api/client";
 import { PasswordStrengthChecklist } from "../components/PasswordStrengthChecklist";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
 import { getPasswordValidationError } from "../utils/passwordStrength";
 
@@ -46,6 +47,7 @@ export function RegisterPage() {
 
   return (
     <div className="auth-page">
+      <ThemeToggle className="auth-theme-corner" />
       <div className="auth-shell">
         <div className="auth-card">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>

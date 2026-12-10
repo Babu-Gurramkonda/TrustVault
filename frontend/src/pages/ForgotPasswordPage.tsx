@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Mail, ShieldCheck } from "lucide-react";
 import { ApiError, api } from "../api/client";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
 
 export function ForgotPasswordPage() {
@@ -32,6 +33,7 @@ export function ForgotPasswordPage() {
 
   return (
     <div className="auth-page">
+      <ThemeToggle className="auth-theme-corner" />
       <div className="auth-shell">
         <div className="auth-card">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
