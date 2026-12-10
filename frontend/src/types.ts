@@ -11,6 +11,14 @@ export interface User {
 export interface AuthResponse {
   user: User;
   csrf_token: string;
+  idle_timeout_minutes?: number;
+}
+
+export interface SessionKeepAliveResponse {
+  status: string;
+  idle_timeout_minutes: number;
+  last_seen_at: string;
+  expires_at: string;
 }
 
 export interface SessionSummary {

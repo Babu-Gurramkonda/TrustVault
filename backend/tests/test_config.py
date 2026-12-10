@@ -26,6 +26,7 @@ def test_valid_settings_load_with_safe_defaults():
     assert s.preview_max_pages == 50
     assert s.max_upload_bytes == 25 * 1024 * 1024
     assert s.cookie_secure is True
+    assert s.session_idle_timeout_minutes == 15
 
 
 def test_secrets_are_not_printed():

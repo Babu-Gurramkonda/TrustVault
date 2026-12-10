@@ -23,6 +23,7 @@ from app.main import create_app
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.password_reset_token import PasswordResetToken
+from app.models.session import UserSession
 from app.models.user import User
 from app.services.audit import verify_audit_chain
 from app.services.security import sha256_hex
@@ -59,6 +60,7 @@ def test_settings(tmp_path, test_db_urls):
             "previews_dir": str(previews),
             "audit_checkpoint_path": str(checkpoints),
             "cookie_secure": True,
+            "session_idle_timeout_minutes": 15,
             "max_upload_bytes": 1024 * 1024,
             "email_provider": "smtp",
             "brevo_api_key": None,
@@ -210,6 +212,78 @@ def test_password_change_revokes_other_sessions(make_client):
     assert chg.status_code == 200
     assert c2.get("/api/auth/me").status_code == 401
     assert c1.get("/api/auth/me").status_code == 200
+
+
+def test_session_inactivity_15_minute_expiration_passive_check_and_keepalive(make_client, db_session):
+    c1 = make_client()
+    c2 = make_client()
+    email = f"idle-{uuid.uuid4().hex[:8]}@example.com"
+    reg = _register_user(c1, email, password="OldPassword123!")
+    assert reg["idle_timeout_minutes"] == 15
+
+    # Log in on a second device (c2) and verify listing/revocation from c1 works without revoking c1.
+    login_c2 = c2.post("/api/auth/login", json={"email": email, "password": "OldPassword123!"})
+    assert login_c2.status_code == 200
+    assert login_c2.json()["idle_timeout_minutes"] == 15
+
+    sessions_resp = c1.get("/api/security/sessions")
+    assert sessions_resp.status_code == 200
+    sessions_list = sessions_resp.json()
+    other_session = next(s for s in sessions_list if not s["is_current"])
+    revoke_resp = c1.post(
+        f"/api/security/sessions/{other_session['id']}/revoke",
+        headers=_csrf_headers(c1),
+    )
+    assert revoke_resp.status_code == 200
+    assert c2.get("/api/auth/me").status_code == 401
+    assert c1.get("/api/auth/me").status_code == 200
+
+    # Set c1's last_seen_at to 10 minutes ago: passive check (?touch=false) must verify WITHOUT bumping last_seen_at.
+    sess_row = db_session.execute(
+        select(UserSession)
+        .join(User, User.id == UserSession.user_id)
+        .where(User.email == email, UserSession.revoked_at.is_(None))
+        .order_by(UserSession.created_at.desc())
+        .limit(1)
+    ).scalar_one()
+    ten_min_ago = datetime.now(timezone.utc) - timedelta(minutes=10)
+    sess_row.last_seen_at = ten_min_ago
+    db_session.commit()
+
+    passive = c1.get("/api/auth/me?touch=false")
+    assert passive.status_code == 200
+    db_session.refresh(sess_row)
+    assert abs((sess_row.last_seen_at - ten_min_ago).total_seconds()) < 2
+
+    # Keepalive ("Stay Logged In") requires CSRF and extends last_seen_at.
+    assert c1.post("/api/auth/keepalive").status_code == 403
+    keepalive = c1.post("/api/auth/keepalive", headers=_csrf_headers(c1))
+    assert keepalive.status_code == 200
+    assert keepalive.json()["status"] == "active"
+    assert keepalive.json()["idle_timeout_minutes"] == 15
+    db_session.refresh(sess_row)
+    assert sess_row.last_seen_at > ten_min_ago + timedelta(minutes=5)
+
+    # Set last_seen_at past 15-minute idle cutoff -> passive check, keepalive, and protected endpoints all reject (401).
+    sess_row.last_seen_at = datetime.now(timezone.utc) - timedelta(minutes=15, seconds=5)
+    db_session.commit()
+    assert c1.get("/api/auth/me?touch=false").status_code == 401
+    assert c1.post("/api/auth/keepalive", headers=_csrf_headers(c1)).status_code == 401
+    assert c1.get("/api/documents/owned").status_code == 401
+
+    # Fresh login followed by inactivity logout records LOGOUT audit entry with inactivity reason.
+    c3 = make_client()
+    assert c3.post("/api/auth/login", json={"email": email, "password": "OldPassword123!"}).status_code == 200
+    out = c3.post("/api/auth/logout?reason=inactivity", headers=_csrf_headers(c3))
+    assert out.status_code == 200
+    assert c3.get("/api/auth/me").status_code == 401
+    logout_log = db_session.execute(
+        select(AuditLog)
+        .where(AuditLog.action == "LOGOUT", AuditLog.outcome == "success")
+        .order_by(AuditLog.seq.desc())
+        .limit(1)
+    ).scalar_one()
+    assert "inactivity" in (logout_log.details or "")
 
 
 # ---------- Upload Validation, G1, G2, G3, G4, G5 ----------

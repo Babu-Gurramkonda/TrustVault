@@ -8,7 +8,7 @@ export function PasswordStrengthChecklist({ password }: { password: string }) {
   return (
     <div className="pw-strength-box" aria-live="polite">
       <div className="pw-strength-head">
-        <span>Password strength</span>
+        <span>Password Security</span>
         <span className={`pw-strength-label ${level}`}>{label}</span>
       </div>
       <div className="pw-strength-track" aria-hidden="true">

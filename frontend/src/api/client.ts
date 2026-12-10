@@ -4,6 +4,7 @@ import type {
   AuthResponse,
   DocumentSummary,
   DocumentViewManifest,
+  SessionKeepAliveResponse,
   SessionSummary,
   ShareRecord,
   User,
@@ -18,9 +19,23 @@ export class ApiError extends Error {
 }
 
 let memoryCsrfToken = "";
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setCsrfToken(token: string) {
   memoryCsrfToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+function shouldTriggerUnauthorizedLogout(path: string): boolean {
+  return (
+    !path.startsWith("/api/auth/login") &&
+    !path.startsWith("/api/auth/register") &&
+    !path.startsWith("/api/auth/me") &&
+    !path.startsWith("/api/auth/logout")
+  );
 }
 
 function getCookie(name: string): string {
@@ -69,6 +84,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
 
   if (!res.ok) {
+    if (res.status === 401 && shouldTriggerUnauthorizedLogout(path)) {
+      unauthorizedHandler?.();
+    }
     const rawText = await res.text();
     throw new ApiError(res.status, extractApiErrorMessage(rawText, res.status));
   }
@@ -124,15 +142,19 @@ export const api = {
     setCsrfToken(data.csrf_token);
     return data;
   },
-  logout: async () => {
-    await request<{ status: string }>("/api/auth/logout", { method: "POST" });
+  logout: async (reason: "manual" | "inactivity" = "manual") => {
+    const suffix = reason === "inactivity" ? "?reason=inactivity" : "";
+    await request<{ status: string }>(`/api/auth/logout${suffix}`, { method: "POST" });
     setCsrfToken("");
   },
-  me: async () => {
-    const data = await request<AuthResponse>("/api/auth/me");
+  me: async (options?: { touch?: boolean }) => {
+    const suffix = options?.touch === false ? "?touch=false" : "";
+    const data = await request<AuthResponse>(`/api/auth/me${suffix}`);
     if (data.csrf_token) setCsrfToken(data.csrf_token);
     return data;
   },
+  keepalive: () =>
+    request<SessionKeepAliveResponse>("/api/auth/keepalive", { method: "POST" }),
   forgotPassword: (email: string) =>
     request<{ message: string }>("/api/auth/forgot-password", {
       method: "POST",
@@ -212,6 +234,9 @@ export const api = {
             reject(new ApiError(xhr.status, "Invalid response from upload endpoint"));
           }
         } else {
+          if (xhr.status === 401) {
+            unauthorizedHandler?.();
+          }
           reject(new ApiError(xhr.status, extractApiErrorMessage(xhr.responseText, xhr.status)));
         }
       };

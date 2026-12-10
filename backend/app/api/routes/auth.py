@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +22,7 @@ from app.api.deps import (
     get_request_id,
     get_user_agent,
     require_auth,
+    require_auth_optional_touch,
     require_csrf,
     set_auth_cookies,
 )
@@ -36,6 +38,7 @@ from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SessionKeepAliveResponse,
     StatusMessageResponse,
     UserPublic,
 )
@@ -183,7 +186,11 @@ def register(
     write_audit_checkpoint(settings, audit_entry)
 
     set_auth_cookies(response, settings, raw_session_token=raw_session, raw_csrf_token=raw_csrf)
-    return AuthResponse(user=to_user_public(user), csrf_token=raw_csrf)
+    return AuthResponse(
+        user=to_user_public(user),
+        csrf_token=raw_csrf,
+        idle_timeout_minutes=settings.session_idle_timeout_minutes,
+    )
 
 
 @router.post("/login", response_model=AuthResponse)
@@ -308,19 +315,25 @@ def login(
     write_audit_checkpoint(settings, entry)
 
     set_auth_cookies(response, settings, raw_session_token=raw_session, raw_csrf_token=raw_csrf)
-    return AuthResponse(user=to_user_public(user), csrf_token=raw_csrf)
+    return AuthResponse(
+        user=to_user_public(user),
+        csrf_token=raw_csrf,
+        idle_timeout_minutes=settings.session_idle_timeout_minutes,
+    )
 
 
 @router.post("/logout")
 def logout(
     request: Request,
     response: Response,
+    reason: Literal["manual", "inactivity"] = Query(default="manual"),
     auth: AuthContext = Depends(require_csrf),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> dict[str, str]:
     now = datetime.now(timezone.utc)
     auth.session.revoked_at = now
+    audit_details = {"reason": "inactivity"} if reason == "inactivity" else None
     entry = record_audit_event(
         db,
         settings,
@@ -332,6 +345,7 @@ def logout(
         resource_type="session",
         resource_id=auth.session.id,
         ip_address=get_client_ip(request),
+        details=audit_details,
     )
     db.commit()
     write_audit_checkpoint(settings, entry)
@@ -343,17 +357,33 @@ def logout(
 def get_me(
     request: Request,
     response: Response,
-    auth: AuthContext = Depends(require_auth),
+    auth: AuthContext = Depends(require_auth_optional_touch),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> AuthResponse:
     raw_csrf = request.cookies.get(CSRF_COOKIE_NAME)
     if not raw_csrf or sha256_hex(raw_csrf) != auth.session.csrf_token_hash:
-        # Rotate session on /me only if CSRF cookie was lost client-side? No, preserve read-only GET;
-        # wait: if tv_csrf cookie is missing while tv_session is valid, issue a fresh session+CSRF pair?
-        # Wait: never mutate session on GET unless needed; return empty or read from tv_csrf cookie.
+        # Preserve read-only GET; read existing CSRF cookie when valid.
         raw_csrf = ""
-    return AuthResponse(user=to_user_public(auth.user), csrf_token=raw_csrf)
+    return AuthResponse(
+        user=to_user_public(auth.user),
+        csrf_token=raw_csrf,
+        idle_timeout_minutes=settings.session_idle_timeout_minutes,
+    )
+
+
+@router.post("/keepalive", response_model=SessionKeepAliveResponse)
+def keepalive_session(
+    auth: AuthContext = Depends(require_csrf),
+    settings: Settings = Depends(get_app_settings),
+) -> SessionKeepAliveResponse:
+    # require_csrf -> require_auth verifies active, unrevoked, unexpired session and bumps last_seen_at.
+    return SessionKeepAliveResponse(
+        status="active",
+        idle_timeout_minutes=settings.session_idle_timeout_minutes,
+        last_seen_at=auth.session.last_seen_at,
+        expires_at=auth.session.expires_at,
+    )
 
 
 def _resolve_app_base_url(request: Request, settings: Settings) -> str:

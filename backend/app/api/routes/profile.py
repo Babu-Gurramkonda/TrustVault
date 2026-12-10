@@ -198,4 +198,8 @@ def change_password(
     write_audit_checkpoint(settings, entry)
 
     set_auth_cookies(response, settings, raw_session_token=raw_session, raw_csrf_token=raw_csrf)
-    return AuthResponse(user=to_user_public(auth.user), csrf_token=raw_csrf)
+    return AuthResponse(
+        user=to_user_public(auth.user),
+        csrf_token=raw_csrf,
+        idle_timeout_minutes=settings.session_idle_timeout_minutes,
+    )

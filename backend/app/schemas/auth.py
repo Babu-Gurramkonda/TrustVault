@@ -67,6 +67,14 @@ class UserPublic(BaseModel):
 class AuthResponse(BaseModel):
     user: UserPublic
     csrf_token: str
+    idle_timeout_minutes: int = 15
+
+
+class SessionKeepAliveResponse(BaseModel):
+    status: str
+    idle_timeout_minutes: int
+    last_seen_at: datetime
+    expires_at: datetime
 
 
 class ProfileUpdateRequest(BaseModel):

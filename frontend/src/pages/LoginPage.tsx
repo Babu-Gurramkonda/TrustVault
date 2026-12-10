@@ -38,7 +38,7 @@ const SECURITY_HIGHLIGHTS = [
 ] as const;
 
 export function LoginPage() {
-  const { user, setUser } = useAuth();
+  const { user, setUser, inactivityNotice, clearInactivityNotice } = useAuth();
   const { showSuccess } = useToast();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -54,10 +54,11 @@ export function LoginPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    clearInactivityNotice();
     setSubmitting(true);
     try {
       const res = await api.login(email, password);
-      setUser(res.user);
+      setUser(res.user, res.idle_timeout_minutes);
       showSuccess("Login successful! Welcome back.");
       navigate("/");
     } catch (err) {
@@ -127,6 +128,11 @@ export function LoginPage() {
             {error && (
               <div className="alert alert-error" role="alert">
                 {error}
+              </div>
+            )}
+            {!error && inactivityNotice && (
+              <div className="alert alert-warning" role="alert">
+                {inactivityNotice}
               </div>
             )}
 

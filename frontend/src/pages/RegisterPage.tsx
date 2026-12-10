@@ -36,7 +36,7 @@ export function RegisterPage() {
     setSubmitting(true);
     try {
       const res = await api.register(email, fullName, password);
-      setUser(res.user);
+      setUser(res.user, res.idle_timeout_minutes);
       navigate("/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Registration failed");

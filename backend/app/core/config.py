@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     password_reset_ttl_minutes: int = Field(default=30, ge=5, le=24 * 60)
 
     # --- Sessions ---
-    session_idle_timeout_minutes: int = Field(default=30, ge=1, le=24 * 60)
+    session_idle_timeout_minutes: int = Field(default=15, ge=1, le=24 * 60)
     session_absolute_timeout_hours: int = Field(default=12, ge=1, le=24 * 30)
     cookie_secure: bool = True
 

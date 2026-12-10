@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { InactivityWarningModal } from "./InactivityWarningModal";
 import { ThemeToggle } from "./ThemeToggle";
 
 const SIDEBAR_STORAGE_KEY = "tv_sidebar_collapsed";
@@ -44,7 +45,7 @@ const NAV_GROUPS = [
     items: [
       { to: "/audit", label: "Audit Logs", icon: History, end: false },
       { to: "/profile", label: "Profile", icon: UserCircle, end: false },
-      { to: "/security", label: "Security Settings", icon: Shield, end: false },
+      { to: "/security", label: "Account Security", icon: Shield, end: false },
     ],
   },
 ] as const;
@@ -210,6 +211,7 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+      <InactivityWarningModal />
     </div>
   );
 }

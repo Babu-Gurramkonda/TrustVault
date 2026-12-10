@@ -142,10 +142,12 @@ def clear_auth_cookies(response: Response, settings: Settings) -> None:
     )
 
 
-def require_auth(
+def _authenticate_session(
     request: Request,
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_app_settings),
+    db: Session,
+    settings: Settings,
+    *,
+    touch_last_seen: bool,
 ) -> AuthContext:
     raw_token = request.cookies.get(SESSION_COOKIE_NAME)
     if not raw_token:
@@ -174,9 +176,27 @@ def require_auth(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
 
-    user_session.last_seen_at = now
-    db.commit()
+    if touch_last_seen:
+        user_session.last_seen_at = now
+        db.commit()
     return AuthContext(user=user, session=user_session)
+
+
+def require_auth(
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> AuthContext:
+    return _authenticate_session(request, db, settings, touch_last_seen=True)
+
+
+def require_auth_optional_touch(
+    request: Request,
+    touch: bool = True,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> AuthContext:
+    return _authenticate_session(request, db, settings, touch_last_seen=touch)
 
 
 def require_csrf(
