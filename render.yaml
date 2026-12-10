@@ -36,8 +36,12 @@ services:
         sync: false
       - key: EMAIL_PROVIDER
         sync: false
-      - key: RESEND_API_KEY
+      - key: BREVO_API_KEY
         sync: false
+      - key: BREVO_SENDER_NAME
+        value: TrustVault
+      - key: BREVO_SENDER_EMAIL
+        value: babugurramkonda78@gmail.com
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

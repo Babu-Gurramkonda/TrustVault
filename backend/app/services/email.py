@@ -1,4 +1,4 @@
-"""Email delivery services (SMTP and Resend HTTPS API) for TrustVault password reset links."""
+"""Email delivery services (SMTP and Brevo Transactional Email API) for TrustVault password reset links."""
 from __future__ import annotations
 
 import html
@@ -15,7 +15,7 @@ from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 
-RESEND_API_URL = "https://api.resend.com/emails"
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 class EmailConfigurationError(RuntimeError):
@@ -92,15 +92,15 @@ def _unwrap_secret(value: SecretStr | str | None) -> str:
     return raw.strip()
 
 
-def _extract_resend_error_name(response: httpx.Response) -> str | None:
+def _extract_brevo_error_code(response: httpx.Response) -> str | None:
     try:
         data = response.json()
     except ValueError:
         return None
     if isinstance(data, dict):
-        name = data.get("name") or data.get("code")
-        if isinstance(name, str) and name.strip():
-            return name.strip()[:64]
+        code = data.get("code")
+        if isinstance(code, str) and code.strip():
+            return code.strip()[:64]
     return None
 
 
@@ -160,7 +160,7 @@ class SmtpEmailSender:
             raise EmailDeliveryError(f"SMTP delivery failed: {exc.__class__.__name__}") from exc
 
 
-class ResendEmailSender:
+class BrevoEmailSender:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
@@ -172,11 +172,12 @@ class ResendEmailSender:
         reset_url: str,
         expires_minutes: int,
     ) -> None:
-        api_key = _unwrap_secret(self._settings.resend_api_key)
-        from_email = (self._settings.smtp_from_email or "").strip()
-        if not api_key or not from_email:
+        api_key = _unwrap_secret(self._settings.brevo_api_key)
+        sender_name = self._settings.brevo_sender_name.strip()
+        sender_email = self._settings.brevo_sender_email.strip()
+        if not api_key or not sender_name or not sender_email:
             raise EmailConfigurationError(
-                "RESEND_API_KEY and SMTP_FROM_EMAIL are required when EMAIL_PROVIDER='resend'."
+                "BREVO_API_KEY, BREVO_SENDER_NAME, and BREVO_SENDER_EMAIL are required when EMAIL_PROVIDER='brevo'."
             )
 
         subject, text_body, html_body = _build_reset_email_content(
@@ -184,41 +185,49 @@ class ResendEmailSender:
             reset_url=reset_url,
             expires_minutes=expires_minutes,
         )
-        from_header = from_email if "<" in from_email else f"TrustVault <{from_email}>"
+        recipient: dict[str, str] = {"email": to_email}
+        recipient_name = full_name.strip()
+        if recipient_name:
+            recipient["name"] = recipient_name
+
         payload = {
-            "from": from_header,
-            "to": [to_email],
+            "sender": {"name": sender_name, "email": sender_email},
+            "to": [recipient],
             "subject": subject,
-            "text": text_body,
-            "html": html_body,
+            "textContent": text_body,
+            "htmlContent": html_body,
         }
         headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "User-Agent": "TrustVault/1.0",
+            "accept": "application/json",
+            "content-type": "application/json",
+            "api-key": api_key,
         }
 
         try:
             with httpx.Client(timeout=10.0) as client:
-                response = client.post(RESEND_API_URL, json=payload, headers=headers)
+                response = client.post(BREVO_API_URL, json=payload, headers=headers)
         except httpx.HTTPError as exc:
-            logger.warning("Resend email delivery failed (%s)", exc.__class__.__name__)
-            raise EmailDeliveryError(f"Resend delivery failed: {exc.__class__.__name__}") from exc
+            logger.warning("Brevo email delivery failed (%s)", exc.__class__.__name__)
+            raise EmailDeliveryError(f"Brevo delivery failed: {exc.__class__.__name__}") from exc
 
         if response.status_code < 200 or response.status_code >= 300:
-            error_name = _extract_resend_error_name(response)
+            error_code = _extract_brevo_error_code(response)
             logger.warning(
-                "Resend email delivery failed with status %s (%s)",
+                "Brevo email delivery failed with status %s (%s)",
                 response.status_code,
-                error_name or "unknown_error",
+                error_code or "unknown_error",
             )
-            raise EmailDeliveryError(f"Resend delivery failed with status {response.status_code}")
+            raise EmailDeliveryError(f"Brevo delivery failed with status {response.status_code}")
 
 
 def build_email_sender(settings: Settings) -> EmailSender:
-    if settings.email_provider == "resend":
-        if _unwrap_secret(settings.resend_api_key) and (settings.smtp_from_email or "").strip():
-            return ResendEmailSender(settings)
+    if settings.email_provider == "brevo":
+        if (
+            _unwrap_secret(settings.brevo_api_key)
+            and settings.brevo_sender_name.strip()
+            and settings.brevo_sender_email.strip()
+        ):
+            return BrevoEmailSender(settings)
         return UnconfiguredEmailSender()
     if settings.smtp_host and settings.smtp_host.strip():
         return SmtpEmailSender(settings)

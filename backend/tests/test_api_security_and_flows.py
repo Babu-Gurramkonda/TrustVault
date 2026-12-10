@@ -61,7 +61,7 @@ def test_settings(tmp_path, test_db_urls):
             "cookie_secure": True,
             "max_upload_bytes": 1024 * 1024,
             "email_provider": "smtp",
-            "resend_api_key": None,
+            "brevo_api_key": None,
             "smtp_host": None,
         }
     )
@@ -610,7 +610,7 @@ def test_forgot_and_reset_password_unlocks_account_revokes_sessions_and_prevents
     app.dependency_overrides.clear()
 
 
-def test_forgot_password_uses_resend_https_api_when_configured(db_session, test_settings):
+def test_forgot_password_uses_brevo_https_api_when_configured(db_session, test_settings):
     import json
     from unittest.mock import patch
     from urllib.parse import parse_qs, urlparse
@@ -620,17 +620,15 @@ def test_forgot_password_uses_resend_https_api_when_configured(db_session, test_
     sent_payloads: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers["authorization"] == "Bearer re_route_test_secret"
-        assert request.headers["user-agent"] == "TrustVault/1.0"
+        assert request.headers["api-key"] == "xkeysib-route-test-secret"
         sent_payloads.append(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json={"id": "email_route_1"})
+        return httpx.Response(201, json={"messageId": "<route-msg-1@example.com>"})
 
     real_client = httpx.Client
-    resend_settings = test_settings.model_copy(
+    brevo_settings = test_settings.model_copy(
         update={
-            "email_provider": "resend",
-            "resend_api_key": SecretStr("re_route_test_secret"),
-            "smtp_from_email": "onboarding@resend.dev",
+            "email_provider": "brevo",
+            "brevo_api_key": SecretStr("xkeysib-route-test-secret"),
             "app_base_url": "https://vault.example.com",
             "forgot_password_cooldown_seconds": 0,
         }
@@ -638,7 +636,7 @@ def test_forgot_password_uses_resend_https_api_when_configured(db_session, test_
 
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db_session
-    app.dependency_overrides[get_app_settings] = lambda: resend_settings
+    app.dependency_overrides[get_app_settings] = lambda: brevo_settings
 
     with (
         TestClient(app, base_url="https://vault.example.com") as client,
@@ -647,17 +645,17 @@ def test_forgot_password_uses_resend_https_api_when_configured(db_session, test_
             side_effect=lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
         ),
     ):
-        email = f"resend-{uuid.uuid4().hex[:8]}@example.com"
+        email = f"brevo-{uuid.uuid4().hex[:8]}@example.com"
         _register_user(client, email, password="OldPassword123!")
 
         resp = client.post("/api/auth/forgot-password", json={"email": email})
         assert resp.status_code == 200
         assert resp.json()["message"] == "If an account exists for that email, a password reset link has been sent."
         assert len(sent_payloads) == 1
-        assert sent_payloads[0]["from"] == "TrustVault <onboarding@resend.dev>"
-        assert sent_payloads[0]["to"] == [email]
+        assert sent_payloads[0]["sender"] == {"name": "TrustVault", "email": "babugurramkonda78@gmail.com"}
+        assert sent_payloads[0]["to"][0]["email"] == email
 
-        text_body = sent_payloads[0]["text"]
+        text_body = sent_payloads[0]["textContent"]
         reset_line = next(line for line in text_body.splitlines() if line.startswith("https://vault.example.com/reset-password?token="))
         token = parse_qs(urlparse(reset_line).query)["token"][0]
         ok = client.post("/api/auth/reset-password", json={"token": token, "new_password": "BrandNewPassword123!"})

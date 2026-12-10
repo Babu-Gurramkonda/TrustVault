@@ -143,37 +143,41 @@ def test_smtp_and_app_base_url_validation():
     assert prod_s.app_base_url == "https://vault.example.com"
 
 
-def test_resend_email_provider_configuration_validation():
+def test_brevo_email_provider_configuration_validation():
     with pytest.raises(ValidationError):
         make_settings(email_provider="invalid_provider")
 
-    # Missing RESEND_API_KEY
+    # Missing BREVO_API_KEY
     with pytest.raises(ValidationError):
-        make_settings(email_provider="resend", smtp_from_email="onboarding@resend.dev")
+        make_settings(email_provider="brevo")
 
-    # Missing SMTP_FROM_EMAIL
+    # Empty BREVO_SENDER_EMAIL is rejected
     with pytest.raises(ValidationError):
-        make_settings(email_provider="resend", resend_api_key="re_test_secret_value")
+        make_settings(
+            email_provider="brevo",
+            brevo_api_key="xkeysib-test-secret-value",
+            brevo_sender_email="   ",
+        )
 
-    # Production requires APP_BASE_URL when EMAIL_PROVIDER=resend
+    # Production requires APP_BASE_URL when EMAIL_PROVIDER=brevo
     with pytest.raises(ValidationError):
         make_settings(
             environment="production",
             cookie_secure=True,
-            email_provider="resend",
-            resend_api_key="re_test_secret_value",
-            smtp_from_email="onboarding@resend.dev",
+            email_provider="brevo",
+            brevo_api_key="xkeysib-test-secret-value",
         )
 
-    # Valid Resend config does not require SMTP_HOST and redacts RESEND_API_KEY
-    resend_s = make_settings(
+    # Valid Brevo config defaults sender to TrustVault / babugurramkonda78@gmail.com and redacts BREVO_API_KEY
+    brevo_s = make_settings(
         environment="production",
         cookie_secure=True,
-        email_provider="RESEND",
-        resend_api_key="re_test_secret_value",
-        smtp_from_email="onboarding@resend.dev",
+        email_provider="BREVO",
+        brevo_api_key="xkeysib-test-secret-value",
         app_base_url="https://vault.example.com/",
     )
-    assert resend_s.email_provider == "resend"
-    assert resend_s.app_base_url == "https://vault.example.com"
-    assert "re_test_secret_value" not in (repr(resend_s) + str(resend_s))
+    assert brevo_s.email_provider == "brevo"
+    assert brevo_s.brevo_sender_name == "TrustVault"
+    assert brevo_s.brevo_sender_email == "babugurramkonda78@gmail.com"
+    assert brevo_s.app_base_url == "https://vault.example.com"
+    assert "xkeysib-test-secret-value" not in (repr(brevo_s) + str(brevo_s))

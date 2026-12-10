@@ -59,8 +59,10 @@ class Settings(BaseSettings):
     reset_password_rate_limit_per_ip: int = Field(default=10, ge=1, le=10000)
 
     # --- Email delivery & password reset ---
-    email_provider: Literal["smtp", "resend"] = "smtp"
-    resend_api_key: SecretStr | None = None
+    email_provider: Literal["smtp", "brevo"] = "smtp"
+    brevo_api_key: SecretStr | None = None
+    brevo_sender_name: str = "TrustVault"
+    brevo_sender_email: str = "babugurramkonda78@gmail.com"
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str | None = None
@@ -148,16 +150,16 @@ class Settings(BaseSettings):
             raise ValueError("COOKIE_SECURE must be true in production")
         if self.originals_dir == self.previews_dir:
             raise ValueError("ORIGINALS_DIR and PREVIEWS_DIR must be different folders")
-        if self.email_provider == "resend":
-            if not self.resend_api_key or not self.resend_api_key.get_secret_value().strip():
-                raise ValueError("RESEND_API_KEY is required when EMAIL_PROVIDER='resend'")
-            if not self.smtp_from_email or not self.smtp_from_email.strip():
-                raise ValueError("SMTP_FROM_EMAIL is required when EMAIL_PROVIDER='resend'")
+        if self.email_provider == "brevo":
+            if not self.brevo_api_key or not self.brevo_api_key.get_secret_value().strip():
+                raise ValueError("BREVO_API_KEY is required when EMAIL_PROVIDER='brevo'")
+            if not self.brevo_sender_email.strip() or not self.brevo_sender_name.strip():
+                raise ValueError("BREVO_SENDER_NAME and BREVO_SENDER_EMAIL must not be empty")
             if self.environment == "production" and not self.app_base_url:
-                raise ValueError("APP_BASE_URL is required in production when EMAIL_PROVIDER='resend'")
+                raise ValueError("APP_BASE_URL is required in production when EMAIL_PROVIDER='brevo'")
         if self.smtp_use_tls and self.smtp_use_ssl:
             raise ValueError("SMTP_USE_TLS and SMTP_USE_SSL cannot both be true")
-        if self.smtp_host and self.smtp_host.strip():
+        if self.email_provider == "smtp" and self.smtp_host and self.smtp_host.strip():
             has_sender = bool(
                 (self.smtp_from_email and self.smtp_from_email.strip())
                 or (self.smtp_username and self.smtp_username.strip())

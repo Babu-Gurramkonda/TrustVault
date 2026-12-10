@@ -9,10 +9,10 @@ import pytest
 
 from app.core.config import Settings
 from app.services.email import (
-    RESEND_API_URL,
+    BREVO_API_URL,
+    BrevoEmailSender,
     EmailConfigurationError,
     EmailDeliveryError,
-    ResendEmailSender,
     SmtpEmailSender,
     UnconfiguredEmailSender,
     build_email_sender,
@@ -42,41 +42,38 @@ def test_build_email_sender_selects_provider():
         ),
         SmtpEmailSender,
     )
-    # When EMAIL_PROVIDER=resend, ResendEmailSender is selected even if SMTP_HOST is also present.
+    # When EMAIL_PROVIDER=brevo, BrevoEmailSender is selected even if SMTP_HOST is also present.
     assert isinstance(
         build_email_sender(
             _make_settings(
-                email_provider="resend",
-                resend_api_key="re_fake_test_key",
-                smtp_from_email="onboarding@resend.dev",
+                email_provider="brevo",
+                brevo_api_key="xkeysib-fake-test-key",
                 smtp_host="smtp.example.com",
             )
         ),
-        ResendEmailSender,
+        BrevoEmailSender,
     )
 
     partial = _make_settings(
-        email_provider="resend",
-        resend_api_key="re_fake_test_key",
-        smtp_from_email="onboarding@resend.dev",
-    ).model_copy(update={"resend_api_key": None})
+        email_provider="brevo",
+        brevo_api_key="xkeysib-fake-test-key",
+    ).model_copy(update={"brevo_api_key": None})
     assert isinstance(build_email_sender(partial), UnconfiguredEmailSender)
 
 
-def test_resend_email_sender_posts_expected_https_payload():
+def test_brevo_email_sender_posts_expected_https_payload():
     captured: list[tuple[httpx.Request, dict]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.append((request, json.loads(request.content.decode("utf-8"))))
-        return httpx.Response(200, json={"id": "email_123456"})
+        return httpx.Response(201, json={"messageId": "<msg-123@example.com>"})
 
     real_client = httpx.Client
     settings = _make_settings(
-        email_provider="resend",
-        resend_api_key="re_secret_token_value",
-        smtp_from_email="onboarding@resend.dev",
+        email_provider="brevo",
+        brevo_api_key="xkeysib-secret-token-value",
     )
-    sender = ResendEmailSender(settings)
+    sender = BrevoEmailSender(settings)
 
     with (
         patch(
@@ -98,29 +95,27 @@ def test_resend_email_sender_posts_expected_https_payload():
     assert len(captured) == 1
     req, body = captured[0]
     assert req.method == "POST"
-    assert str(req.url) == RESEND_API_URL
-    assert req.headers["authorization"] == "Bearer re_secret_token_value"
+    assert str(req.url) == BREVO_API_URL
+    assert req.headers["api-key"] == "xkeysib-secret-token-value"
     assert req.headers["content-type"] == "application/json"
-    assert req.headers["user-agent"] == "TrustVault/1.0"
-    assert body["from"] == "TrustVault <onboarding@resend.dev>"
-    assert body["to"] == ["user@example.com"]
+    assert body["sender"] == {"name": "TrustVault", "email": "babugurramkonda78@gmail.com"}
+    assert body["to"] == [{"email": "user@example.com", "name": "Alice <Admin>"}]
     assert body["subject"] == "Reset your TrustVault password"
-    assert "https://vault.example.com/reset-password?token=raw-secret-reset-token" in body["text"]
-    assert "Alice &lt;Admin&gt;" in body["html"]
-    assert "30 minutes" in body["html"]
+    assert "https://vault.example.com/reset-password?token=raw-secret-reset-token" in body["textContent"]
+    assert "Alice &lt;Admin&gt;" in body["htmlContent"]
+    assert "30 minutes" in body["htmlContent"]
 
 
-def test_resend_email_sender_handles_http_error_status_without_leaking_secrets(caplog):
+def test_brevo_email_sender_handles_http_error_status_without_leaking_secrets(caplog):
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"statusCode": 401, "name": "validation_error", "message": "Invalid key"})
+        return httpx.Response(401, json={"code": "unauthorized", "message": "Key not found"})
 
     real_client = httpx.Client
     settings = _make_settings(
-        email_provider="resend",
-        resend_api_key="re_super_secret_do_not_log",
-        smtp_from_email="onboarding@resend.dev",
+        email_provider="brevo",
+        brevo_api_key="xkeysib-super-secret-do-not-log",
     )
-    sender = ResendEmailSender(settings)
+    sender = BrevoEmailSender(settings)
 
     with (
         caplog.at_level(logging.WARNING),
@@ -138,22 +133,21 @@ def test_resend_email_sender_handles_http_error_status_without_leaking_secrets(c
             )
 
     logs = caplog.text
-    assert "re_super_secret_do_not_log" not in logs
+    assert "xkeysib-super-secret-do-not-log" not in logs
     assert "secret-reset-token-123" not in logs
     assert "401" in logs
 
 
-def test_resend_email_sender_handles_network_timeout_without_leaking_secrets(caplog):
+def test_brevo_email_sender_handles_network_timeout_without_leaking_secrets(caplog):
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("timed out", request=request)
 
     real_client = httpx.Client
     settings = _make_settings(
-        email_provider="resend",
-        resend_api_key="re_super_secret_do_not_log",
-        smtp_from_email="onboarding@resend.dev",
+        email_provider="brevo",
+        brevo_api_key="xkeysib-super-secret-do-not-log",
     )
-    sender = ResendEmailSender(settings)
+    sender = BrevoEmailSender(settings)
 
     with (
         caplog.at_level(logging.WARNING),
@@ -171,19 +165,18 @@ def test_resend_email_sender_handles_network_timeout_without_leaking_secrets(cap
             )
 
     logs = caplog.text
-    assert "re_super_secret_do_not_log" not in logs
+    assert "xkeysib-super-secret-do-not-log" not in logs
     assert "secret-reset-token-123" not in logs
 
 
-def test_resend_email_sender_requires_api_key_and_sender():
+def test_brevo_email_sender_requires_api_key_and_sender():
     incomplete = _make_settings(
-        email_provider="resend",
-        resend_api_key="re_key",
-        smtp_from_email="onboarding@resend.dev",
-    ).model_copy(update={"resend_api_key": None})
+        email_provider="brevo",
+        brevo_api_key="xkeysib-key",
+    ).model_copy(update={"brevo_api_key": None})
 
     with pytest.raises(EmailConfigurationError):
-        ResendEmailSender(incomplete).send_password_reset_email(
+        BrevoEmailSender(incomplete).send_password_reset_email(
             to_email="user@example.com",
             full_name="Alice",
             reset_url="https://vault.example.com/reset-password?token=tok",
